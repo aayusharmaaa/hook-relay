@@ -1,0 +1,19 @@
+Load test written by Code0, third run, 2026-12-13 (Windows laptop, MongoDB 7 in Docker).
+Command: set MONGO_URL=mongodb://localhost:27017&& npm run loadtest
+
+Database hookrelay_loadtest_961edc6d, receiver http://127.0.0.1:55709/hook
+Ingested 5,000 events in 40,715 ms
+
+Events          5,000
+Missing         0
+Duplicates      0
+Unknown ids     0
+Not succeeded   0
+Attempts        5,000
+By worker       load-a: 2,495, load-b: 2,505
+Total time      79,675 ms  (first ingest to last delivery)
+Throughput      62.8 deliveries/s
+Latency p50     39,580 ms  (event createdAt to receiver hit)
+Latency p95     43,080 ms
+
+PASS: 5,000 events delivered exactly once (missing 0, duplicates 0)

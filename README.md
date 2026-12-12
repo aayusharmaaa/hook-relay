@@ -242,7 +242,7 @@ Every Code0 task followed the same loop:
 
 ## 9. Five tasks done with Code0
 
-Full write-ups are in [docs/code0-log.md](docs/code0-log.md). The complete session journal, with exact prompts, Code0's plans and my review questions, is in [docs/code0-sessions.md](docs/code0-sessions.md).
+**Full write-up: [docs/code0-log.md](docs/code0-log.md)**. It covers each activity (what I asked, how Code0 helped, what I verified, the outcome), with evidence: Code0's own plans and memory notes, commits co-authored by Code-Zero, and test output from before and after each fix. The raw session journal, with exact prompts, is in [docs/code0-sessions.md](docs/code0-sessions.md).
 
 | #   | Task                                      | What Code0 did                                                                                                          | What I verified                                                                                                    |
 | --- | ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |

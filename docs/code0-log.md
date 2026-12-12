@@ -1,116 +1,273 @@
-# Code0 development log
+# Building HookRelay with Code0
 
-Five development activities done with the **Code0 VS Code extension**, one per capability. Each lists what I asked, what Code0 produced, what I checked myself, and what changed.
+After the first scaffold, every engineering change to HookRelay went through Code0, the AI coding extension for VS Code. This document covers five of those sessions, each organised around four questions:
 
-The full record of every session, with exact prompts, Code0's plans and my review questions, is in [code0-sessions.md](code0-sessions.md).
+1. **What I asked Code0 to do**
+2. **How it helped**
+3. **What I verified myself**
+4. **What came out of it**
 
-| #   | Capability                            | Activity                                                | Commits                                                                                                                                                                                                                |
-| --- | ------------------------------------- | ------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | Application understanding + debugging | Found and fixed a circuit breaker that could stay stuck | [`36e0745`](https://github.com/aayusharmaaa/hook-relay/commit/36e0745)                                                                                                                                                 |
-| 2   | Database integration                  | Fixed filtered event lists skipping results             | [`f1ae2aa`](https://github.com/aayusharmaaa/hook-relay/commit/f1ae2aa)                                                                                                                                                 |
-| 3   | API creation                          | `GET /v1/event-types` with 24-hour counts               | [`f204e8c`](https://github.com/aayusharmaaa/hook-relay/commit/f204e8c), [`863f4ec`](https://github.com/aayusharmaaa/hook-relay/commit/863f4ec), [`e2e9bb0`](https://github.com/aayusharmaaa/hook-relay/commit/e2e9bb0) |
-| 4   | Component development                 | Event-type combobox on the Events page                  | [`66af57e`](https://github.com/aayusharmaaa/hook-relay/commit/66af57e), [`6704833`](https://github.com/aayusharmaaa/hook-relay/commit/6704833), [`9d8b5bb`](https://github.com/aayusharmaaa/hook-relay/commit/9d8b5bb) |
-| 5   | Testing                               | Worker tests and a 5,000-event load test                | [`05276b6`](https://github.com/aayusharmaaa/hook-relay/commit/05276b6), [`bfd2aea`](https://github.com/aayusharmaaa/hook-relay/commit/bfd2aea)                                                                         |
+Each one links to evidence you can check yourself: the plan Code0 wrote before touching code, the notes it kept in its own memory, the commits, and terminal output from tests I re-ran.
 
-In every activity Code0 planned before changing code, and every fix was proven by breaking the code on purpose and watching a test fail.
+| #   | Activity                                                                    | In one line                                                                      | Evidence                               |
+| --- | --------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | -------------------------------------- |
+| 1   | [Repository architecture analysis](#1-repository-architecture-analysis)     | Asked it to explain the engine; it found a bug nobody had told it about          | Code0's memory note, session journal   |
+| 2   | [Debugging](#2-debugging-the-circuit-that-never-recovers)                   | Fixed that bug; 3 of the new tests fail on the old code                          | Test output before/after, screenshot   |
+| 3   | [Database integration](#3-database-integration-paging-that-skipped-results) | Rewrote a query that silently skipped results, after I challenged its plan twice | Code0's plan, test output before/after |
+| 4   | [API development](#4-api-development-get-v1event-types)                     | A new validated, indexed endpoint with 6 tests                                   | Commit, Code0's plan, live API output  |
+| 5   | [Testing](#5-testing-worker-tests-and-a-5000-event-load-test)               | Worker tests, and a load test: 5,000 events, 0 lost, 0 duplicated                | Commit, Code0's plan, load-test output |
+
+Everything Code0 produced is in the repo. Raw records:
+
+- [`code0-sessions.md`](code0-sessions.md): my journal of every session, with exact prompts and Code0's answers
+- [`code0/plans/`](code0/plans/): the plans Code0 wrote and I approved, copied unedited from `~/.code0/plans/`
+- [`code0/memory/`](code0/memory/): Code0's own notes about the project, copied unedited from its memory folder
+- [`code0/output/`](code0/output/): terminal output from my verification runs
+- [`.code0/tasks/`](../.code0/tasks/): the task files Code0 committed with its work
 
 ---
 
-## 1. Understanding the engine, then fixing the bug it found
+## How I worked with Code0
 
-**Goal:** learn how one event travels through the system before changing anything.
+Early on I settled into a loop and kept it for every session:
 
-**What I asked Code0:**
+1. **Plan first.** Code0 reads the code and writes a plan, listing the decisions it wants me to approve.
+2. **Argue with the plan.** I check the plan against the code before saying yes. This turned out to be the most valuable step: it's where an untestable test, a broken "Load more" button and a 400 on empty input were all caught, before any code existed.
+3. **Build** on a separate branch.
+4. **Break it on purpose.** A test that can't fail proves nothing, so every task ends by breaking the new code and checking that the tests catch it.
+5. **Verify independently** with my own test, typecheck and lint runs, and in the browser for UI changes.
+
+Code0 picked up on this. Its own memory note from 00:07 on 13 December reads:
+
+> the user reviews test designs closely and wants proof that new tests actually exercise the code path (e.g. temporarily break the code and show the test fails). Plan such checks up front.
+>
+> from [`code0/memory/2026-12-13.md`](code0/memory/2026-12-13.md)
+
+From then on, its plans included the break-it checks without my asking.
+
+---
+
+## 1. Repository architecture analysis
+
+**What I asked Code0 to do**
+
+Before changing anything, I wanted to understand how one event travels through the system. My prompt was deliberately open:
 
 > understand the architecture
 
-**What Code0 produced:** a walkthrough of one event, ingest → atomic claim with a lease → deliver → retry or dead letter, with file and line references. It also found a bug: if the worker sending a circuit breaker's probe dies, the circuit stays `half_open` forever and that endpoint never receives again.
+**How it helped**
 
-I then asked Code0 to fix it:
+Code0 traced one event from start to finish, with file and line references for every step:
 
-> You found that a circuit can get stuck in half_open if the probe's worker dies before recording a result. Fix it: store a probe deadline … if the deadline has passed, let exactly one worker take over the probe with an atomic updateOne …
+- **Ingest** (`ingest.ts`): the API stores the event and answers 202; unique indexes make retries safe without transactions.
+- **Claim** (`claim.ts`): one atomic `findOneAndUpdate` with a 30-second lease, so two workers can never take the same delivery.
+- **Deliver** (`deliver.ts`): circuit check, signing, SSRF check, timeout, then classify the response.
+- **Circuit breaker** (`circuit.ts`) and **replay** (`replay.ts`).
 
-**What Code0 produced:** a 30-second probe deadline stored in the existing `openUntil` field (no schema change), an atomic takeover, and 4 tests, including 10 workers racing for an expired probe where exactly one wins.
+Then it went further than I asked and flagged a bug:
 
-**What I verified myself:**
+> A circuit can get stuck in half_open. checkCircuit only ever moves open → half_open. If the probe's worker dies before recording a result, every later delivery for that endpoint sees half_open and is deferred by 2 s, over and over, and nothing moves the circuit back (packages/core/src/engine/circuit.ts:37).
 
-- `circuit.ts:37`: nothing ever moved a circuit out of `half_open`
-- 3 of the new tests fail on the old `circuit.ts`
-- CI passed on the commit, and my own full test run includes these tests
+It saved the finding in its own memory at the same time (23:27, 12 December):
 
-**Outcome:** kept as written. Circuits already stuck recover on their next check without a migration.
+> Possible bug flagged, not yet fixed: circuit can get stuck in `half_open` if probe worker dies (packages/core/src/engine/circuit.ts:37); suggested fix is a half_open timeout.
+>
+> from [`code0/memory/2026-12-12.md`](code0/memory/2026-12-12.md)
 
----
+**What I verified myself**
 
-## 2. Filtered event lists skipping results
+- I opened `circuit.ts` at the line it cited. The only transition out of `open` was `open → half_open`, and nothing ever moved a circuit out of `half_open`. The bug was real.
+- I checked its explanation of the claim against `claim.ts`: the filter only matches deliveries that are due or whose lease has expired, so only one racing worker's update can succeed.
 
-**Goal:** `GET /v1/events?status=` only looked at the newest `limit × 5` deliveries, so matching events could silently drop off later pages.
+**What came out of it**
 
-**What I asked Code0:** to rewrite the query so filtering and cursor pagination are correct for any amount of data, choose between an aggregation and an indexed scan, and add a test with 200 events where only the 30 oldest are dead.
+No code changed in this session. What I got was a map of the engine and a real bug, which became activity 2. It's a good example of Code0 being worth more than the question asked: I asked for an explanation and got a bug report.
 
-**What Code0 produced:** a plan that rejected the aggregation (every page would read every older matching delivery) in favour of a batched scan on new `eventId` indexes.
-
-**What I verified myself:** I questioned the plan twice before approving.
-
-1. I asked about an event with several matching deliveries, and about a full last page. Code0 found the planned test would never catch the first, and that the second was a real bug on all three list endpoints: "Load more" fetched an empty page. It widened the fix to the shared `page()` helper.
-2. I worked out that its batch-boundary test could never reach the boundary code. Code0 confirmed this, and corrected my suggested check: changing `$lt` to `$lte` only fails when one event fills a whole batch. It redesigned the test so that it does.
-
-Code0 also reported that my original 200-event test didn't reproduce the bug, and added two tests that do. Breaking the code 3 ways failed the tests each time; the old route fails 5 of them. My own run: 109/109.
-
-**Outcome:** correct paging for any data size, and no empty trailing pages on any list.
+Full record: [journal entry 1](code0-sessions.md#1-understand-the-architecture).
 
 ---
 
-## 3. A new API route
+## 2. Debugging: the circuit that never recovers
 
-**Goal:** let the dashboard suggest real event types instead of making users type them from memory.
+**What I asked Code0 to do**
 
-**What I asked Code0:**
+Fix the bug it had found, in a specific way, and prove it with a test:
 
-> Add GET /v1/event-types to the API, returning the project's distinct event types with their 24h count and last-seen time, sorted by count descending … Accept an optional ?q= prefix filter, validated with Zod … Add Supertest tests for correct counts, scoping to my project, an empty project returning [], and q filtering.
+> When a circuit moves open -> half_open, store a probe deadline (e.g. now + 30s) … In checkCircuit, if the state is half_open and the deadline has passed, let exactly one worker take over the probe with an atomic updateOne … Then add an integration test … Explain any edge cases.
 
-**What Code0 produced:** a Zod schema, a `createdAt` index, a two-aggregation service and the router, plus 6 tests. On its own it ran `explain()` to show the type list reads one index key per type, not per event, and proved the `.` escaping matters by removing it and watching the prefix test fail.
+**How it helped**
 
-**What I verified myself:**
+- **A fix with no schema change.** It reused the existing `circuit.openUntil` field as the probe deadline, so no new field and no data migration were needed. Circuits already stuck would recover on their next check.
+- **Four tests**, including 10 workers racing for an expired probe, where exactly one may win.
+- **Edge cases I hadn't considered.** A slow probe can't be told apart from a dead one. Code0 explained why a 30-second deadline is safe with a 10-second request timeout, and what happens if someone raises that timeout: at worst, one extra request to a struggling receiver.
 
-- `?q=` only allows `[a-z0-9_.]`, so escaping `.` is enough for a safe regex
-- My own run: 115/115
+**What I verified myself**
 
-**Outcome:** kept as written. Types with no events in 24 hours still appear with a count of 0, which the dropdown in activity 4 needs.
+I reverted just Code0's change to `circuit.ts` and ran the circuit tests, then restored it ([full output](code0/output/debugging-circuit-tests.txt)):
+
+```
+== Before the fix ==
+   ✓ opens after repeated failures and then defers without spending attempts
+   × sets a probe deadline when moving to half_open
+   × sends the next delivery when a half_open probe never reported back
+   × lets exactly one worker take over an expired probe
+      Tests  3 failed | 3 passed | 20 skipped (26)
+
+== With the fix ==
+      Tests  6 passed | 20 skipped (26)
+```
+
+I also checked that both takeovers (open → half_open, and taking over an expired probe) use a single `updateOne` filtered on the current state, which is what makes "exactly one worker wins" true.
+
+**What came out of it**
+
+An endpoint whose probe worker crashes now recovers by itself within 30 seconds, instead of staying stuck until someone re-enables it by hand. Commit [`36e0745`](https://github.com/aayusharmaaa/hook-relay/commit/36e0745), which I committed myself rather than through Code0.
+
+![Endpoint with its circuit open and a probe countdown](screenshots/endpoint-detail.png)
+_The circuit breaker in the dashboard: open after 14 failures, with the next probe due in 22 seconds._
 
 ---
 
-## 4. A combobox component
+## 3. Database integration: paging that skipped results
 
-**Goal:** replace the free-text type filter on the Events page with an accessible dropdown fed by activity 3.
+**What I asked Code0 to do**
 
-**What I asked Code0:** a WAI-ARIA combobox with debounced suggestions, counts, free-text Enter, a clear button and loading, empty and error states, with the keyboard logic in a pure reducer that is unit-tested and then broken on purpose.
+`GET /v1/events?status=dead` only looked at the newest `limit × 5` deliveries, so older matching events could silently drop off later pages. I asked Code0 to fix the MongoDB query so filtering and cursor pagination are correct for any amount of data. I offered two approaches, an aggregation or an indexed scan, and asked it to pick one and explain why.
 
-**What Code0 produced:** a plan with four behaviour decisions for me to approve, then a reducer with 17 tests, a debounced query hook and the component.
+**How it helped**
 
-**What I verified myself:**
+- **It chose well, and explained why.** It rejected the aggregation because `$group` has to read every older matching delivery on every page, and could hit MongoDB's 100 MB memory limit. Instead it read deliveries in `eventId` order through two new compound indexes, in small batches, so a page costs the same however deep you go. ([Code0's plan](code0/plans/events-delivery-filter-pagination.md))
+- **It took my pushback seriously.** Before approving, I asked about an event with several dead deliveries, and about a full last page. Code0 found that the second was a real bug on _all three_ list endpoints: "Load more" fetched an empty page whenever the total was a multiple of the page size. It widened the fix to the shared `page()` helper.
+- **It corrected me, too.** On my second review, I worked out that its batch-boundary test could never reach the boundary code, and suggested testing it by changing `$lt` to `$lte`. Code0 agreed about the gap, but showed my check wouldn't fail in the case I described, only when one event fills a whole batch. It then designed test data where that happens.
+- **It admitted a mistake.** After building, it reported that my original 200-event test didn't actually reproduce the bug, and added two tests that do.
 
-- Before approving, I checked the plan against the code and raised two gaps: an empty `q` would get a 400 from the API, and reporting changes up while syncing them down could loop. The build handles both
-- Breaking the reducer: no wrap-around fails 2 of 17 tests; Enter ignoring free text fails 4
-- In the browser: counts, arrow keys wrapping, Enter, ×, free text, Esc, and the error state with the API stopped
-- Typecheck, build and ESLint clean; 132/132 tests
+**What I verified myself**
 
-**Outcome:** kept. One minor quirk left as is: pressing ↓ before the suggestions have loaded highlights nothing.
+- Before approving, I checked the batch arithmetic of the redesigned test. With `limit=1`, a batch of 4 is filled by one event's 5 dead deliveries, so the scan has to continue.
+- I reverted Code0's changes to the route and the paging helper and ran the API tests, then restored them ([full output](code0/output/database-pagination-tests.txt)):
+
+```
+== Before the fix ==
+   × finds old matches when filtering by delivery status
+   × finds old matches when status and type are combined
+   × keeps paging when each event has many matching deliveries
+   × returns each event once when it has several matching deliveries across batch boundaries
+   × ends with nextCursor null and no empty trailing page
+      Tests  5 failed | 28 passed (33)
+
+== With the fix ==
+      Tests  33 passed (33)
+```
+
+**What came out of it**
+
+Filtered lists are now correct at any size, every list ends without an empty trailing page, and the two new indexes keep it fast. Commit [`f1ae2aa`](https://github.com/aayusharmaaa/hook-relay/commit/f1ae2aa). I committed this one by hand because Code0's automatic check had failed on a shell mismatch (see [what didn't work so well](#what-didnt-work-so-well)).
+
+This was the session where reviewing the plan mattered most: two rounds of questions turned a one-route fix into a fix for three endpoints, with tests that provably exercise the hard path.
 
 ---
 
-## 5. Worker tests and a load test
+## 4. API development: `GET /v1/event-types`
 
-**Goal:** the worker loop had no tests of its own, and nothing proved the "nothing lost, nothing duplicated" claim at volume.
+**What I asked Code0 to do**
 
-**What I asked Code0:** worker integration tests (pickup, graceful `stop()`, two workers, a crashed worker's lease) and `scripts/loadtest.ts` sending 5,000 events through 2 workers and counting receiver hits per `webhook-id`.
+> Add GET /v1/event-types to the API, returning the project's distinct event types with their 24h count and last-seen time, sorted by count descending … Accept an optional ?q= prefix filter, validated with Zod … Follow the existing patterns … Add Supertest tests for correct counts, scoping to my project, an empty project returning [], and q filtering.
 
-**What Code0 produced:** 5 worker tests and `npm run loadtest`. Its plan made the idle-stop test use a 10-second sleep, because at the 500 ms default a `stop()` that never wakes sleeping slots would still pass.
+**How it helped**
 
-**What I verified myself:**
+- **It followed the codebase's conventions**: a Zod schema in `packages/core`, a service, a router scoped to the caller's project, and the standard error shape. ([Code0's plan](code0/plans/event-types-endpoint.md))
+- **It added an index** on `{ projectId, createdAt }` for the 24-hour count. The overview page benefits from it too.
+- **6 Supertest tests**: counts, isolation between projects, an empty project, prefix filtering, invalid input, missing auth.
+- **Checks I hadn't asked for.** It ran MongoDB's `explain()` and showed that listing types reads one index key per _type_, not per event. It also removed its own `.` escaping to prove the prefix test catches the mistake (`payment.` would match `payment_refund.created`).
 
-- Breaking `stop()`: not waking idle slots made it take 9.9 s and the idle test failed; not waiting for in-flight work failed the in-flight test
-- Load test, two runs: 5,000 delivered, 0 missing, 0 duplicates, work split almost evenly between the workers
-- Typecheck and ESLint, which Code0 couldn't run: clean; 137/137 tests
+**What I verified myself**
 
-**Outcome:** kept. Code0 also flagged that delivery runs at only 68–80 per second while ingest runs at about 210, so a backlog builds. It's listed under known limitations in the README.
+- The `q` parameter only allows `[a-z0-9_.]`, so escaping `.` is all the regex needs to be safe from injection.
+- I called the endpoint on the running app ([full output](code0/output/api-event-types.txt)):
+
+```
+$ curl "localhost:3001/v1/event-types?q=pay"
+{ "data": [
+    { "type": "payment.failed",    "count24h": 21, "lastSeenAt": "2026-12-12T22:51:42.731Z" },
+    { "type": "payment.succeeded", "count24h": 20, "lastSeenAt": "2026-12-12T23:01:59.157Z" } ] }
+
+$ curl "localhost:3001/v1/event-types?q=Pay!"
+{"error":{"code":"VALIDATION_FAILED", … "field":"q", …}}
+```
+
+- The full suite passed on my machine: 115/115.
+
+**What came out of it**
+
+A new endpoint, built in under five minutes, that powers the event-type dropdown on the Events page. I also built that dropdown with Code0: an accessible combobox whose keyboard logic sits in a reducer covered by 17 tests ([plan](code0/plans/event-type-combobox.md), [journal entry 5](code0-sessions.md#5-event-type-combobox-on-the-events-page)).
+
+![Commit f204e8c, co-authored by Code-Zero](code0/screenshots/commit-api.png)
+_One of the three commits from this session on GitHub, co-authored by Code-Zero._
+
+![Events page with the event-type dropdown](screenshots/events-filter.png)
+_The endpoint in use: the Events page dropdown lists each type with its 24-hour count._
+
+---
+
+## 5. Testing: worker tests and a 5,000-event load test
+
+**What I asked Code0 to do**
+
+The worker loop had no tests of its own, and nothing proved the README's main claim, "nothing lost, nothing duplicated", at volume. I asked for:
+
+- **Worker integration tests:** pickup, graceful `stop()`, two workers sharing one queue, a crashed worker's lease being reclaimed.
+- **A load test:** 5,000 events through 2 workers, counting receiver hits per `webhook-id`.
+- **Proof:** break `stop()` twice on purpose to show the tests can fail.
+
+**How it helped**
+
+- **It spotted a test that would have proved nothing.** At the default 500 ms idle sleep, a broken `stop()` would still finish under a second. So the idle test uses a 10-second sleep, and it only passes if `stop()` really wakes sleeping workers. ([Code0's plan](code0/plans/worker-tests-and-loadtest.md))
+- **It measured the right thing.** It started workers before ingesting, so latency reflects what a real producer sees, and gave the load test its own throwaway database.
+- **It reported a finding I hadn't asked for.** Delivery runs at only 68–80 per second, while ingest runs at about 210, so a backlog builds. It listed suspects without claiming to know the cause, and saved the baseline to its memory ([`2026-12-13.md`](code0/memory/2026-12-13.md), 03:58).
+
+**What I verified myself**
+
+- **Its break-on-purpose runs:** not waking idle workers made `stop()` take 9.9 seconds, failing the idle test. Not waiting for in-flight work failed the in-flight test.
+- **Typecheck and ESLint,** which Code0 couldn't run itself: both clean. The full suite: 137/137 at the time.
+- **I ran the load test again myself**, a third run ([full output](code0/output/testing-loadtest.txt)):
+
+```
+Events          5,000
+Missing         0
+Duplicates      0
+Not succeeded   0
+By worker       load-a: 2,495, load-b: 2,505
+Throughput      62.8 deliveries/s
+
+PASS: 5,000 events delivered exactly once (missing 0, duplicates 0)
+```
+
+**What came out of it**
+
+`npm run loadtest` now proves the core guarantee: three runs, 15,000 events, none lost, none duplicated. The throughput finding is documented as a known limitation in the README rather than hidden. Commits [`05276b6`](https://github.com/aayusharmaaa/hook-relay/commit/05276b6), [`bfd2aea`](https://github.com/aayusharmaaa/hook-relay/commit/bfd2aea).
+
+![Commit 05276b6, co-authored by Code-Zero](code0/screenshots/commit-testing.png)
+_The worker tests on GitHub, co-authored by Code-Zero._
+
+> **About refactoring:** I planned a refactor (pulling the "what happens next" decision in `deliver.ts` into a pure function) but chose to spend the session on the load test instead, since it proves a more important claim. The refactoring Code0 did do was in activity 3: it moved the `limit + 1` paging logic into the shared `page()` helper, so all three list endpoints behave the same.
+
+---
+
+## What I learned about working with Code0
+
+### What worked well
+
+- **It finds real problems.** In activity 1 it found a bug unprompted, and in activity 5 a performance issue. Both are documented, not hidden.
+- **Plans are where the value is.** Arguing with a plan costs minutes; arguing with finished code costs hours. Every significant correction happened at plan stage.
+- **It pushes back.** When my suggested test was wrong, it said so and explained why.
+- **It's honest about its gaps.** It reported when its own test didn't reproduce the bug, and when it couldn't run typecheck or lint.
+
+### What didn't work so well
+
+- **Shell mismatch.** In the pagination session, Code0's automatic check ran a PowerShell command in Command Prompt and failed for reasons that had nothing to do with the code, so it didn't commit. Telling it to write commands in Command Prompt syntax fixed this for every later session, and it saved that rule to its memory.
+- **It can be confidently wrong.** Its first pagination test didn't test the bug at all. Only the break-it-on-purpose step exposed that, which is why I never skipped it.
+- **Branch housekeeping.** Code0 creates a branch per plan and switches branches automatically. Once, it committed unrelated work-in-progress from my working folder onto its branch, with its co-author line; I had to reset that branch and move the work to its own commit.
+
+### Demonstration
+
+Screenshots of the finished app, all taken from the running Docker stack, are in [section 7 of the README](../README.md#7-screenshots-and-demonstration).

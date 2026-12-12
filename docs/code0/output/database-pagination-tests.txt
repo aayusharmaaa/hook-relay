@@ -1,0 +1,13 @@
+API integration tests, run on 2026-12-13 against MongoDB 7 in Docker.
+Command: set MONGO_URL=mongodb://localhost:27017&& npx vitest run apps/api/test/integration/api.test.ts
+
+== Before Code0's fix (events.ts, serialize.ts, deliveries.ts from f1ae2aa reverted) ==
+   × events > pagination > finds old matches when filtering by delivery status
+   × events > pagination > finds old matches when status and type are combined
+   × events > pagination > keeps paging when each event has many matching deliveries
+   × events > pagination > returns each event once when it has several matching deliveries across batch boundaries
+   × events > pagination > ends with nextCursor null and no empty trailing page
+      Tests  5 failed | 28 passed (33)
+
+== With Code0's fix ==
+      Tests  33 passed (33)

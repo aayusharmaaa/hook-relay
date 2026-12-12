@@ -1,0 +1,12 @@
+Circuit-breaker tests, run on 2026-12-13 against MongoDB 7 in Docker.
+Command: set MONGO_URL=mongodb://localhost:27017&& npx vitest run packages/core/test/integration/engine.test.ts -t circuit
+
+== Before Code0's fix (circuit.ts from 36e0745 reverted) ==
+   ✓ circuit breaker > opens after repeated failures and then defers without spending attempts 518ms
+   × circuit breaker > sets a probe deadline when moving to half_open 65ms
+   × circuit breaker > sends the next delivery when a half_open probe never reported back 81ms
+   × circuit breaker > lets exactly one worker take over an expired probe 60ms
+      Tests  3 failed | 3 passed | 20 skipped (26)
+
+== With Code0's fix ==
+      Tests  6 passed | 20 skipped (26)

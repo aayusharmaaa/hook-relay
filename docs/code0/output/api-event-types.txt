@@ -1,0 +1,12 @@
+GET /v1/event-types against the running Docker stack (demo account), 2026-12-13.
+
+$ curl "localhost:3001/v1/event-types?q=pay" -H "Authorization: Bearer …"
+{
+  "data": [
+    { "type": "payment.failed",    "count24h": 21, "lastSeenAt": "2026-12-12T22:51:42.731Z" },
+    { "type": "payment.succeeded", "count24h": 20, "lastSeenAt": "2026-12-12T23:01:59.157Z" }
+  ]
+}
+
+$ curl "localhost:3001/v1/event-types?q=Pay!" -H "Authorization: Bearer …"
+{"error":{"code":"VALIDATION_FAILED","message":"Request is invalid","details":[{"field":"q","message":"q must be the start of an event type: lowercase letters, digits, \"_\" and \".\""}]}}

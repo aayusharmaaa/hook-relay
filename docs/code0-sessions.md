@@ -11,7 +11,7 @@ One real change per Code0 capability the assignment lists.
 |---|---|---|---|---|
 | 1 | Application understanding | Walk through the architecture and event flow | Read the files it cites | Done (entry 1) |
 | 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | Done (entry 2) |
-| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | In progress (entry 3) |
+| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | Built, awaiting commit (entry 3) |
 | 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | |
 | 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
@@ -182,13 +182,42 @@ Code0's answer (summary):
 
 _To fill in: your check of the batch arithmetic above._
 
-**Code0's response: implementation**
+**Code0's response: implementation** (summary)
 
-_Pending approval._
+Built in five tasks on the branch `code0/c-users-aayush-sharma-code0-plans-events-delivery-filter-pag` (12m 58s).
+
+- **`delivery.ts`:** the two `eventId`-ordered indexes.
+- **`serialize.ts`, `routes/deliveries.ts`, unfiltered events:** fetch `limit + 1`, so the last page has `nextCursor: null`.
+- **`routes/events.ts`:** `?status=` / `?endpointId=` go through a new `matchingEventIds()` that reads matching deliveries in batches in `eventId` order, skips repeats of the same event, continues strictly below the last event (`$lt`), applies `?type=` on the deliveries, and builds `nextCursor` from the collected ids.
+
+**Breaking the code on purpose** (each restored afterwards):
+
+| Break | Result |
+|---|---|
+| `$lt` → `$lte` in the continuation | Failed: batch-boundary test timed out at 10 s |
+| No continuation | Failed: `limit=1` returned 1 of 8 events |
+| No duplicate check | **Passed at first.** The events lookup (`$in`) collapses repeated ids, so pages come back short but paging still reaches every event. Code0 added page-size assertions; it now fails (`[1,1,1,2,1,1,1]` instead of `[2,2,2,2]`) |
+| Original `limit × 5` route | 5 of the new tests fail |
+
+**Two plan claims turned out wrong, and Code0 reported both:**
+
+> Your 200-event test doesn't reproduce the original bug. On the old route it fails only because of the trailing empty page; the old route does find all 30 events. Its limit * 5 lookup already filtered on status=dead, so the newest 50 dead deliveries were exactly those 30 events.
+
+So it added two tests that do reproduce the original bug, both failing on the old route and passing on the new one:
+
+- `?status=dead&type=payment.failed`: the old route took 50 deliveries before applying the type filter and found 0 of 30.
+- More than 5 matching deliveries per event (12 endpoints, `limit=2`): the first page came back short, `nextCursor` went null, and paging stopped after 1 of 4 events.
+
+Old route on the final tests: `5 failed | 22 passed (27)`.
+
+**Checks on the final code:** `npx vitest run` against the MongoDB in Docker: 109/109 (27 API tests, 8 new). `npm run typecheck`: clean after fixing an untyped `res` in the new test helper. ESLint on the changed files: clean.
+
+**Why Code0 didn't commit:** its automatic check ran the PowerShell command `$env:MONGO_URL='…'; npx vitest run …` in Command Prompt, which failed with `'$env:MONGO_URL' is not recognized`. That's a shell mismatch, not a test failure; the same command run in PowerShell passed.
 
 **Verified by**
 
-_Pending._
+- Code0 ran the suite (109/109) and confirmed each break fails a test.
+- _To fill in: your own run, e.g. `set MONGO_URL=mongodb://localhost:27017&& npx vitest run` in Command Prompt._
 
 **Commit:** _pending_
 

@@ -332,3 +332,7 @@ curl -X POST http://localhost:3001/v1/events \
 - **No ordering guarantee:** retries reorder events. Receivers should rely on event timestamps or fetch the latest state.
 - **One project per user**, no teams or roles, and no per-tenant fairness: one tenant with a huge backlog delays others' deliveries.
 - Attempt response bodies are truncated at 2 KB.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

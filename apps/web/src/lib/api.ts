@@ -1,4 +1,7 @@
-export const API_URL = import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useDebouncedValue } from './useDebouncedValue';
+
+export const API_URL =import.meta.env.VITE_API_URL ?? 'http://localhost:3001';
 /** Where the browser reaches the Chaos Receiver. */
 export const RECEIVER_URL = import.meta.env.VITE_RECEIVER_URL ?? 'http://localhost:4000';
 /** Where the worker reaches the Chaos Receiver (in Docker Compose: http://receiver:4000). */
@@ -70,6 +73,35 @@ export const api = {
   patch: <T>(path: string, json: unknown) => request<T>(API_URL, path, { method: 'PATCH', json }),
   del: (path: string) => request<void>(API_URL, path, { method: 'DELETE' }),
 };
+
+/** Characters an event type can contain. The API rejects any other `q` with a 400. */
+const EVENT_TYPE_PREFIX = /^[a-z0-9_.]*$/;
+
+/**
+ * The project's event types for a combobox: GET /v1/event-types?q=, debounced so typing sends one
+ * request after a 200ms pause. Text that can't start an event type is not sent at all (the API would
+ * answer 400); it simply has no matching types.
+ */
+export function useEventTypes(q: string, { enabled = true }: { enabled?: boolean } = {}) {
+  const debounced = useDebouncedValue(q.trim(), 200);
+  const valid = EVENT_TYPE_PREFIX.test(debounced);
+  const query = useQuery({
+    queryKey: ['event-types', debounced],
+    queryFn: () =>
+      api.get<{ data: EventTypeSummary[] }>(`/v1/event-types${debounced ? `?q=${encodeURIComponent(debounced)}` : ''}`),
+    enabled: enabled && valid,
+    // Keep showing the previous suggestions while the next ones load, instead of flashing empty.
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+  });
+  return {
+    types: valid ? (query.data?.data ?? []) : [],
+    isLoading: valid && enabled && query.isPending,
+    isError: valid && query.isError,
+    /** True while the text is still settling or a request is out. */
+    isFetching: debounced !== q.trim() || query.isFetching,
+  };
+}
 
 export const receiverApi = {
   get: <T>(path: string) => request<T>(RECEIVER_URL, path),
@@ -162,6 +194,12 @@ export interface ApiKey {
   lastUsedAt: string | null;
   revokedAt: string | null;
   createdAt: string;
+}
+
+export interface EventTypeSummary {
+  type: string;
+  count24h: number;
+  lastSeenAt: string;
 }
 
 export interface Page<T> {

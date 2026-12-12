@@ -16,20 +16,22 @@ When an app sends a webhook and the receiver is down, slow or returns a 500, the
 
 ## Features
 
-| Area                        | What it does                                                                                                                                                                                  |
-| --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Idempotent ingest**       | `POST /v1/events` with an `Idempotency-Key`. Repeating the request returns the original event; reusing a key with a different body is rejected (409).                                         |
-| **Fan-out**                 | Each event goes to every endpoint subscribed to its type: exact (`payment.succeeded`), prefix (`payment.*`) or all (`*`).                                                                     |
-| **Safe concurrent workers** | Any number of worker processes share one queue. Atomic claiming with leases means no delivery is sent by two workers at once, and a crashed worker's job is picked up when its lease expires. |
-| **Retries**                 | Exponential backoff with full jitter. `Retry-After` honoured on 429 and 503. 5xx, 408, 429, timeouts and connection errors retry; other 4xx fail immediately.                                 |
-| **Dead-letter queue**       | Deliveries that run out of retries are kept, grouped by endpoint and error, and can be replayed one at a time or in bulk.                                                                     |
-| **Circuit breaker**         | After 5 consecutive failures an endpoint's circuit opens. Deliveries wait without using up retries, then one probe decides whether to resume.                                                 |
-| **Signatures**              | HMAC-SHA256 following the [Standard Webhooks](https://www.standardwebhooks.com/) spec (verified against its reference test vector). Secret rotation with a 24-hour overlap.                   |
-| **SSRF protection**         | Endpoint URLs pointing at private, loopback, link-local or cloud-metadata addresses are refused, at creation and again before every send. Redirects are never followed.                       |
-| **410 Gone**                | A receiver answering 410 has its endpoint disabled automatically.                                                                                                                             |
-| **Delivery timeline**       | Every attempt stored with status, latency, headers, response body (first 2 KB) and which worker sent it. Kept 30 days (TTL index).                                                            |
-| **Chaos Receiver**          | A demo receiver you can switch to 500, timeout, slow, flaky, 429 or 410 at runtime. It verifies signatures and ignores duplicate `webhook-id`s, as a real receiver should.                    |
-| **Dashboard**               | Overview, endpoints, event explorer, delivery timeline, dead letters, chaos controls and API keys. Live-updating.                                                                             |
+| Area                         | What it does                                                                                                                                                                                  |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Idempotent ingest**        | `POST /v1/events` with an `Idempotency-Key`. Repeating the request returns the original event; reusing a key with a different body is rejected (409).                                         |
+| **Fan-out**                  | Each event goes to every endpoint subscribed to its type: exact (`payment.succeeded`), prefix (`payment.*`) or all (`*`).                                                                     |
+| **Safe concurrent workers**  | Any number of worker processes share one queue. Atomic claiming with leases means no delivery is sent by two workers at once, and a crashed worker's job is picked up when its lease expires. |
+| **Retries**                  | Exponential backoff with full jitter. `Retry-After` honoured on 429 and 503. 5xx, 408, 429, timeouts and connection errors retry; other 4xx fail immediately.                                 |
+| **Dead-letter queue**        | Deliveries that run out of retries are kept, grouped by endpoint and error, and can be replayed one at a time or in bulk.                                                                     |
+| **Circuit breaker**          | After 5 consecutive failures an endpoint's circuit opens. Deliveries wait without using up retries, then one probe decides whether to resume.                                                 |
+| **Signatures**               | HMAC-SHA256 following the [Standard Webhooks](https://www.standardwebhooks.com/) spec (verified against its reference test vector). Secret rotation with a 24-hour overlap.                   |
+| **SSRF protection**          | Endpoint URLs pointing at private, loopback, link-local or cloud-metadata addresses are refused, at creation and again before every send. Redirects are never followed.                       |
+| **410 Gone**                 | A receiver answering 410 has its endpoint disabled automatically.                                                                                                                             |
+| **Delivery timeline**        | Every attempt stored with status, latency, headers, response body (first 2 KB) and which worker sent it. Kept 30 days (TTL index).                                                            |
+| **Chaos Receiver**           | A demo receiver you can switch to 500, timeout, slow, flaky, 429 or 410 at runtime. It verifies signatures and ignores duplicate `webhook-id`s, as a real receiver should.                    |
+| **Dashboard**                | Overview, endpoints, event explorer, delivery timeline, dead letters, chaos controls and API keys. Live-updating.                                                                             |
+| **Event types**              | `GET /v1/event-types` lists the project's event types with their 24-hour counts, and the Events page filters with a keyboard-accessible dropdown built on it.                                 |
+| **Landing page + simulator** | A public landing page at `/` with an in-browser delivery simulator: break the receiver and watch retries, the circuit breaker and the dead-letter queue, using the engine's real settings.    |
 
 ## Architecture
 
@@ -118,7 +120,7 @@ When running outside Docker, the demo endpoint URL is `http://localhost:4000/hoo
 
 ## Demo script (about 5 minutes)
 
-1. Open http://localhost:5173 and create an account.
+1. Open http://localhost:5173. The landing page explains the project; try the simulator, then **Create an account** (or run `npm run seed` and sign in as `demo@hookrelay.dev` / `demo-password`).
 2. **Chaos receiver → Connect.** This creates an endpoint for the receiver and gives it the signing secret.
 3. **Fire 20.** Events flow; the overview chart moves.
 4. Switch the receiver to **500**. Open any new event: attempts fail and the next-attempt countdown ticks. After 5 failures the endpoint's circuit opens.
@@ -187,6 +189,7 @@ const result = verify(
 ```bash
 npm run test:unit          # no database needed
 npm test                   # unit + integration
+npm run loadtest           # 5,000 events through 2 workers, checks none lost or duplicated (needs MONGO_URL)
 ```
 
 Integration tests use `MONGO_URL` if set, otherwise they start an in-memory MongoDB (`mongodb-memory-server`). GitHub Actions runs lint, typecheck, all tests against a real MongoDB 7, and the dashboard build on every push.
@@ -195,7 +198,22 @@ What's covered:
 
 - **Unit:** backoff bounds and jitter, `Retry-After` parsing, signing (including the Standard Webhooks reference vector, tampered bodies, stale timestamps, rotation), SSRF ranges including IPv4-mapped IPv6, status classification, event-type matching.
 - **Engine (integration):** idempotent ingest and repair of an interrupted fan-out; 10 workers racing for one delivery (exactly one wins); lease-expiry recovery; a stale worker unable to overwrite the new owner; signed delivery verified end to end; retry → dead letter; recovery on a later attempt; 400 not retried; `Retry-After`; timeouts; 410 disabling the endpoint; SSRF at send time; paused endpoints; circuit opening and the half-open probe; replay keeping history.
+- **Worker (integration):** a queued delivery is picked up; `stop()` waits for in-flight work and wakes sleeping slots at once; two workers never send the same delivery; a crashed worker's expired lease is reclaimed.
+- **Dashboard (unit):** the event-type combobox's keyboard logic, and the landing-page simulator's retry, circuit and replay rules.
 - **API (integration):** auth and validation errors, tenant isolation, SSRF on endpoint create, secret rotation, idempotency replay and conflict, malformed JSON, API key revocation and scope, event detail, stats, bulk replay.
+
+### Load test
+
+`npm run loadtest` sends 5,000 events through 2 in-process workers (10 slots each) into a fast local receiver, using a throwaway database. Two runs on a laptop with MongoDB in Docker:
+
+|                                      | Run 1         | Run 2         |
+| ------------------------------------ | ------------- | ------------- |
+| Missing / duplicated / not delivered | 0 / 0 / 0     | 0 / 0 / 0     |
+| Split between workers                | 2,475 / 2,525 | 2,493 / 2,507 |
+| Total time                           | 73.8 s        | 62.4 s        |
+| Deliveries per second                | 67.7          | 80.2          |
+
+Correctness held. Throughput is the weak point: see below.
 
 ## Known limitations
 
@@ -204,23 +222,27 @@ What's covered:
 - **No ordering guarantee:** retries reorder events. Receivers should rely on event timestamps or fetch the latest state.
 - **One project per user**, no teams or roles.
 - **No per-tenant fairness:** one tenant with a huge backlog delays others' deliveries.
+- **Delivery throughput:** the load test delivers 68–80 per second while ingest runs at about 210, so a burst builds a backlog and most of the latency is queue time. Likely causes, not yet profiled: about six database round trips per delivery, a circuit-reset write on every success, and all workers competing for the same oldest rows.
 - Attempt response bodies are truncated at 2 KB.
 
 ## How AI tools were used
 
-This project was built with AI assistance. The initial scaffolding and much of the implementation were generated with an AI coding assistant, then reviewed, tested and extended.
+This project was built with AI assistance, and I've kept a record of who did what:
 
-<!-- Add your Code0 summary here. Keep it to things you actually did. -->
+- **AI coding assistant:** the initial scaffolding and much of the first implementation, and later the landing page and delivery simulator. I reviewed, ran and tested this code.
+- **Code0:** every change after the scaffold, across each capability the assignment lists. Code0 planned before building, I reviewed the plans and pushed back where they were wrong, and each fix was proven by breaking the code on purpose and watching a test fail.
 
 ### Code0
 
-The assignment requires the Code0 VS Code extension. The activities I used it for, with what I checked myself, are logged in [docs/code0-log.md](docs/code0-log.md).
+Five activities, written up in [docs/code0-log.md](docs/code0-log.md). The full session journal, with exact prompts and Code0's plans, is in [docs/code0-sessions.md](docs/code0-sessions.md).
 
-| #   | Activity | What Code0 helped with | What I verified |
-| --- | -------- | ---------------------- | --------------- |
-| 1   |          |                        |                 |
-| 2   |          |                        |                 |
-| 3   |          |                        |                 |
+| #   | Activity                  | What Code0 did                                                                                                               | What I verified                                                                                        |
+| --- | ------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 1   | Understanding + debugging | Walked through the engine, found a circuit breaker that could stay stuck in `half_open`, then fixed it with a probe deadline | 3 of its new tests fail on the old code; CI green                                                      |
+| 2   | Database integration      | Rewrote filtered event paging as an indexed batched scan                                                                     | Two review rounds: it fixed an empty-last-page bug I asked about, and corrected my own test suggestion |
+| 3   | API creation              | Built `GET /v1/event-types` with validation, an index and 6 tests                                                            | Its `explain()` plan, the `q` whitelist, 115/115 tests                                                 |
+| 4   | Component development     | Built the event-type combobox, with its logic in a tested reducer                                                            | Two plan gaps I raised; broke the reducer two ways; checked it in the browser                          |
+| 5   | Testing                   | Wrote worker tests and the 5,000-event load test                                                                             | Broke `stop()` two ways; 0 lost, 0 duplicated; typecheck and lint it couldn't run                      |
 
 ## Tech stack
 

@@ -3,6 +3,22 @@
 Raw record of every Code0 interaction during development, in order. Each entry is recorded as it happens.
 The 3–5 activities in [code0-log.md](code0-log.md) are written up from these entries.
 
+## Plan
+
+One real change per Code0 capability the assignment lists.
+
+| # | Capability | Task | How it's verified | Status |
+|---|---|---|---|---|
+| 1 | Application understanding | Walk through the architecture and event flow | Read the files it cites | Done (entry 1) |
+| 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | |
+| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | |
+| 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | |
+| 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
+| 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
+| 7 | Testing | Tests for the worker loop (`startWorker`, `stop()`), plus `scripts/loadtest.ts` (5,000 events, 2 workers, zero lost) | Break `stop()` on purpose and see the test fail; load test numbers in README | |
+
+## Entries
+
 | # | Date | Activity | Files |
 |---|---|---|---|
 | 1 | 2026-12-12 | Architecture | `packages/core/src/engine/*` |

@@ -11,7 +11,7 @@ One real change per Code0 capability the assignment lists.
 |---|---|---|---|---|
 | 1 | Application understanding | Walk through the architecture and event flow | Read the files it cites | Done (entry 1) |
 | 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | Done (entry 2) |
-| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | |
+| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | In progress (entry 3) |
 | 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | |
 | 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
@@ -23,6 +23,7 @@ One real change per Code0 capability the assignment lists.
 |---|---|---|---|
 | 1 | 2026-12-12 | Architecture | `packages/core/src/engine/*` |
 | 2 | 2026-12-12 | Debugging | `circuit.ts`, `engine.test.ts` |
+| 3 | 2026-12-12 | Database integration | `events.ts`, `delivery.ts`, `api.test.ts` |
 
 ---
 
@@ -109,6 +110,49 @@ _To fill in: what you reviewed in the diff, and anything you'd have done differe
 - _To fill in: your own check, e.g. reading the two `updateOne` filters and running `npm test` yourself._
 
 **Commit:** [`36e0745`](https://github.com/aayusharmaaa/hook-relay/commit/36e0745)
+
+---
+
+## 3. Fix event filtering with pagination
+
+- **When:** 2026-12-12 23:56
+- **Activity:** database integration
+- **Files:** `apps/api/src/routes/events.ts`, `packages/core/src/models/delivery.ts`, `apps/api/test/integration/api.test.ts`
+
+**Prompt to Code0**
+
+> In apps/api/src/routes/events.ts, GET /v1/events with ?status= or ?endpointId= first loads only the newest limit*5 deliveries, so matching events on later pages can be missed. Rewrite the query so filtering and cursor pagination are correct for any amount of data. Options: an aggregation over deliveries grouped by eventId, or querying deliveries with the cursor on eventId and a matching index. Pick one, explain the trade-off, and add any index it needs in packages/core/src/models/delivery.ts.
+> Add a test in apps/api/test/integration/api.test.ts: 200 events where only the 30 oldest have a dead delivery; paging through ?status=dead with limit=10 must return all 30, with no duplicates.
+
+**Code0's response: plan** (summary)
+
+Code0 read the route, the model, the pagination helper and the tests, then submitted a plan for approval before changing anything.
+
+- **Diagnosis:** the route considers only the newest `limit × 5` matching deliveries; with `limit=10`, older matches never appear and pagination ends early.
+- **Chosen approach:** read matching deliveries sorted by `eventId` descending, starting below the cursor, in batches of `limit × 2`; collapse adjacent deliveries of the same event; stop at `limit` distinct events or when a batch comes back short. Cost per page is about `limit × deliveries per event`, the same however deep you page.
+- **Rejected approach,** with its reasoning:
+
+> an aggregation that groups deliveries by eventId. It's shorter to write, but $group blocks: it has to read every matching delivery older than the cursor before $sort/$limit can apply. Every page then costs O(all matching deliveries), which grows without bound.
+
+  It also noted a large dead-letter queue could hit MongoDB's 100 MB `$group` memory limit.
+- **Indexes:** `{ projectId, status, eventId: -1 }` for `?status=` and `{ projectId, endpointId, eventId: -1 }` for `?endpointId=`. The existing `{ projectId, status, _id: -1 }` stays for `GET /v1/deliveries`.
+- **Other details:** `?type=` is applied on the deliveries too, so combined filters page correctly; `nextCursor` comes from the collected event ids; the unfiltered path is unchanged.
+- **Test:** 200 events through the API, the 30 oldest marked dead; page through `?status=dead&limit=10` until `nextCursor` is null. Expect exactly those 30, no duplicates, newest first. The old code returns 0 here.
+- **Risk flagged:** the new indexes are built at startup, which takes time on a large existing collection.
+
+**Plan review**
+
+_To fill in: your decision on the plan and anything you questioned._
+
+**Code0's response: implementation**
+
+_Pending approval._
+
+**Verified by**
+
+_Pending._
+
+**Commit:** _pending_
 
 ---
 

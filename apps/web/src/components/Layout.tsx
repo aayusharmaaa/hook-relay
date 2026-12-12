@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { Activity, FlaskConical, Inbox, KeyRound, LayoutDashboard, LogOut, Radio, Skull } from 'lucide-react';
+import { FlaskConical, Inbox, KeyRound, LayoutDashboard, LogOut, Radio, Skull, Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
-import { NavLink, Outlet, useLocation } from 'react-router';
+import { Link, NavLink, Outlet, useLocation } from 'react-router';
 import { api, type Overview } from '../lib/api';
 import { useAuth } from '../lib/auth';
 import { cx } from './ui';
@@ -27,6 +27,14 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
+/** The page name for the top bar, from the first path segment. */
+function pageTitle(path: string): string {
+  const seg = path.split('/')[1] ?? '';
+  const item = nav.find((n) => n.to === `/${seg}`);
+  if (path.split('/').length > 2) return seg === 'events' ? 'Event' : seg === 'endpoints' ? 'Endpoint' : (item?.label ?? '');
+  return item?.label ?? 'Overview';
+}
+
 const nav = [
   { to: '/', label: 'Overview', icon: LayoutDashboard, end: true },
   { to: '/endpoints', label: 'Endpoints', icon: Radio },
@@ -50,9 +58,9 @@ export function Layout() {
     <div className="flex min-h-dvh">
       {/* Heavier, solid material for the structural region. */}
       <aside className="sticky top-0 flex h-dvh w-56 shrink-0 flex-col border-r border-line bg-surface">
-        <div className="flex h-14 items-center px-4">
+        <Link to="/" className="flex h-14 items-center px-4" aria-label="Overview">
           <Logo />
-        </div>
+        </Link>
         <nav className="flex-1 space-y-0.5 px-2 py-2" aria-label="Main">
           {nav.map(({ to, label, icon: Icon, end, badge }) => (
             <NavLink
@@ -87,6 +95,15 @@ export function Layout() {
             </NavLink>
           ))}
         </nav>
+        <div className="px-2 pb-2">
+          <Link
+            to="/welcome"
+            className="flex h-8 items-center gap-2.5 rounded-lg px-2.5 text-muted transition-colors duration-150 hover:bg-surface-2 hover:text-ink"
+          >
+            <Sparkles className="size-4" />
+            Product tour
+          </Link>
+        </div>
         <div className="border-t border-line p-3">
           <div className="flex items-center gap-2">
             <div className="grid size-7 place-items-center rounded-full bg-accent/15 text-[12px] font-semibold text-accent">
@@ -111,11 +128,11 @@ export function Layout() {
       <div className="min-w-0 flex-1">
         {/* Translucent bar: the page scrolls underneath it. */}
         <header className="material-bar sticky top-0 z-30 flex h-14 items-center justify-between border-b border-line/70 px-8">
-          <p className="text-[13px] text-muted">
-            <Activity className="mr-1.5 inline size-3.5 text-ok" />
-            Live · refreshes every 2s
+          <p className="text-[13px] font-medium text-muted">{pageTitle(location.pathname)}</p>
+          <p className="inline-flex items-center gap-2 text-[12.5px] text-muted" title="Data refreshes every few seconds">
+            <span className="size-1.5 rounded-full bg-ok pulse-dot text-ok" />
+            Live
           </p>
-          <p className="font-mono text-[12px] text-faint">{location.pathname}</p>
         </header>
         <motion.main
           key={location.pathname.split('/')[1]}

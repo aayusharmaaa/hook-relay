@@ -14,6 +14,7 @@ import { EndpointDetailPage } from './pages/EndpointDetail';
 import { EndpointsPage } from './pages/Endpoints';
 import { EventDetailPage } from './pages/EventDetail';
 import { EventsPage } from './pages/Events';
+import { LandingPage } from './pages/Landing';
 import { LoginPage } from './pages/Login';
 import { OverviewPage } from './pages/Overview';
 
@@ -29,12 +30,17 @@ function App() {
   if (!user) {
     return (
       <Routes>
-        <Route path="*" element={<LoginPage />} />
+        <Route index element={<LandingPage />} />
+        <Route path="login" element={<LoginPage />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     );
   }
   return (
     <Routes>
+      {/* The landing page stays reachable when signed in, for showing the project before the dashboard. */}
+      <Route path="welcome" element={<LandingPage />} />
+      <Route path="login" element={<Navigate to="/" replace />} />
       <Route element={<Layout />}>
         <Route index element={<OverviewPage />} />
         <Route path="endpoints" element={<EndpointsPage />} />

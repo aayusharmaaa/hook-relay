@@ -1,5 +1,7 @@
+import { ArrowLeft } from 'lucide-react';
 import { motion } from 'motion/react';
 import { useState, type FormEvent } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { Logo } from '../components/Layout';
 import { Segmented } from '../components/Segmented';
 import { Button, ErrorNote, Field, Input } from '../components/ui';
@@ -7,7 +9,8 @@ import { useAuth } from '../lib/auth';
 
 export function LoginPage() {
   const { signIn, signUp } = useAuth();
-  const [mode, setMode] = useState<'signin' | 'signup'>('signin');
+  const [params] = useSearchParams();
+  const [mode, setMode] = useState<'signin' | 'signup'>(params.get('mode') === 'signup' ? 'signup' : 'signin');
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -36,7 +39,13 @@ export function LoginPage() {
         transition={{ type: 'spring', bounce: 0, duration: 0.5 }}
         className="w-full max-w-sm"
       >
-        <Logo className="mb-8 text-lg" />
+        <div className="mb-8 flex items-center justify-between">
+          <Logo className="text-lg" />
+          <Link to="/" className="inline-flex items-center gap-1.5 text-[13px] text-muted hover:text-ink">
+            <ArrowLeft className="size-3.5" />
+            Back to the tour
+          </Link>
+        </div>
         <h1 className="text-[26px] font-semibold leading-tight">Webhooks that arrive.</h1>
         <p className="mt-2 text-muted">Signed, retried, and recorded attempt by attempt. Nothing lost silently.</p>
 

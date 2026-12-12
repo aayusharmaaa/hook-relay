@@ -108,7 +108,7 @@ _To fill in: what you reviewed in the diff, and anything you'd have done differe
 - Code0 ran the engine suite (26/26) and confirmed three new tests fail without the fix.
 - _To fill in: your own check, e.g. reading the two `updateOne` filters and running `npm test` yourself._
 
-**Commit:** _pending_
+**Commit:** [`36e0745`](https://github.com/aayusharmaaa/hook-relay/commit/36e0745)
 
 ---
 

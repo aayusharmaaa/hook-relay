@@ -12,7 +12,7 @@ One real change per Code0 capability the assignment lists.
 | 1 | Application understanding | Walk through the architecture and event flow | Read the files it cites | Done (entry 1) |
 | 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | Done (entry 2) |
 | 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | Done (entry 3) |
-| 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | |
+| 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | Built, awaiting commit (entry 4) |
 | 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
 | 7 | Testing | Tests for the worker loop (`startWorker`, `stop()`), plus `scripts/loadtest.ts` (5,000 events, 2 workers, zero lost) | Break `stop()` on purpose and see the test fail; load test numbers in README | |
@@ -24,6 +24,7 @@ One real change per Code0 capability the assignment lists.
 | 1 | 2026-12-12 | Architecture | `packages/core/src/engine/*` |
 | 2 | 2026-12-12 | Debugging | `circuit.ts`, `engine.test.ts` |
 | 3 | 2026-12-12 | Database integration | `events.ts`, `delivery.ts`, `api.test.ts` |
+| 4 | 2026-12-13 | API creation | `routes/eventTypes.ts`, `services/eventTypes.ts`, `schemas.ts`, `event.ts` |
 
 ---
 
@@ -220,6 +221,58 @@ Old route on the final tests: `5 failed | 22 passed (27)`.
 - My own run before committing, in Command Prompt against the MongoDB in Docker: `set MONGO_URL=mongodb://localhost:27017&& npx vitest run` → `Test Files 6 passed (6)`, `Tests 109 passed (109)`.
 
 **Commit:** [`f1ae2aa`](https://github.com/aayusharmaaa/hook-relay/commit/f1ae2aa)
+
+---
+
+## 4. Add GET /v1/event-types
+
+- **When:** 2026-12-13 02:09
+- **Activity:** API creation
+- **Files:** `apps/api/src/routes/eventTypes.ts`, `apps/api/src/services/eventTypes.ts`, `apps/api/src/app.ts`, `packages/core/src/schemas.ts`, `packages/core/src/models/event.ts`, `apps/api/test/integration/api.test.ts`
+
+**Prompt to Code0**
+
+> Add GET /v1/event-types to the API, returning the project's distinct event types with their 24h count and last-seen time, sorted by count descending: { "data": [{ "type": "payment.succeeded", "count24h": 42, "lastSeenAt": "..." }] }. Accept an optional ?q= prefix filter, validated with Zod in packages/core/src/schemas.ts. Follow the existing patterns: a new router in apps/api/src/routes, scoped by auth(req).projectId, an aggregation on the Event model, the standard error shape. Add Supertest tests for correct counts, scoping to my project, an empty project returning [], and q filtering.
+>
+> Also: run every verification command in Command Prompt syntax (set MONGO_URL=mongodb://localhost:27017&& npx vitest run ...), not PowerShell, so your automatic check can run them.
+
+**Code0's response** (summary)
+
+Built in 4m 38s on the branch `code0/c-users-aayush-sharma-code0-plans-event-types-endpoint`.
+
+- **Schema:** `listEventTypesQuerySchema`; `q` optional, 1–100 characters from `[a-z0-9_.]`.
+- **Index:** `{ projectId, createdAt: -1 }` on events, for time-window counts (also used by the overview's `events24h`).
+- **Service** (`services/eventTypes.ts`): two aggregations, one for every type with its newest `createdAt`, one for 24-hour counts. Types that have gone quiet stay in the list with `count24h: 0`. Sorted by count, then most recently seen, then name, so the order is stable. `q` becomes an anchored prefix regex with `.` escaped.
+- **Route:** mounted at `/v1/event-types`; works with a dashboard session or an API key.
+
+Tests added:
+
+| Test | Checks |
+|---|---|
+| Counts | Backdated events give counts 3 / 1 / 0 in that order, with exact `lastSeenAt` |
+| Scoping | Another user's events and types never appear |
+| Empty project | `200 { "data": [] }` |
+| `?q=` | `payment` matches only `payment…` types; `payment.` does not match `payment_refund.created`; no match returns `[]` |
+| Invalid `q` | `400 VALIDATION_FAILED`, `field: "q"` |
+| No token | `401` in the standard error shape |
+
+Extra checks Code0 did on its own:
+
+- **Query plan:** ran `explain()` from a temporary test file (deleted afterwards). The type list uses a `DISTINCT_SCAN` on the existing `{ projectId, type, _id }` index and read 4 index keys for 4 types across 300 events, so its cost grows with the number of types, not events. The 24-hour count uses an index scan.
+- **Escaping:** with the dot escaping removed, the prefix test failed (`payment.` matched `payment_refund.created`). Escaping restored.
+
+Verification: ran the vitest commands through `cmd /c "set MONGO_URL=…&& npx vitest run …"` from its PowerShell shell. API file 33/33, full suite 115/115 (6 new). Typecheck and ESLint clean.
+
+**What I used it for**
+
+_To fill in._
+
+**Verified by**
+
+- Code0: 115/115, explain() plan, escaping removal caught by the test.
+- _To fill in: your own test run._
+
+**Commit:** _pending_
 
 ---
 

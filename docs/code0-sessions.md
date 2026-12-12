@@ -142,7 +142,18 @@ Code0 read the route, the model, the pagination helper and the tests, then submi
 
 **Plan review**
 
-_To fill in: your decision on the plan and anything you questioned._
+Before approving, I asked Code0 about two edge cases:
+
+> Two edge cases before I approve: (1) an event with 3 deliveries where 2 are dead must appear once on ?status=dead, and (2) if the final page has exactly `limit` events, nextCursor won't be null and the client fetches one extra empty page. Confirm (1) is covered by the plan, and tell me whether (2) is acceptable or worth fixing.
+
+Code0's answer (summary):
+
+1. **Covered by the design, but not by the planned test.** Sorting by `eventId` keeps an event's deliveries adjacent, so it's added once; if a batch ends between two of its deliveries, the next batch starts strictly below that id (`$lt`), so it can't be added twice or reappear on the next page. The planned test uses one endpoint per event and never creates this case, so Code0 proposed extending it: some events with 3 endpoints and 2 dead deliveries, with a `limit` that puts one on a batch boundary.
+2. **Worth fixing, and it's broader than this route.** `page()` in `apps/api/src/serialize.ts` sets `nextCursor` whenever a page is full, for all three lists (unfiltered events, filtered events, `GET /v1/deliveries`). It's visible to users: the Events page shows Load more, and when the total is an exact multiple of 25 the click loads nothing. Fix: fetch `limit + 1`, return `limit`, set `nextCursor` only if the extra row exists. Response shape unchanged. Fixing only one route would leave the lists inconsistent, so it proposed changing `page()` and its callers together.
+
+It offered three options: (A) revise the plan with both the stronger test and the `limit + 1` fix on all lists, (B) only the stronger test, (C) approve as is.
+
+_To fill in: which option you chose and why._
 
 **Code0's response: implementation**
 

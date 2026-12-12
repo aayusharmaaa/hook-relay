@@ -13,6 +13,7 @@ import { authRoutes } from './routes/auth.js';
 import { deliveryRoutes, dlqRoutes } from './routes/deliveries.js';
 import { endpointRoutes } from './routes/endpoints.js';
 import { eventRoutes } from './routes/events.js';
+import { eventTypeRoutes } from './routes/eventTypes.js';
 import { overview } from './services/stats.js';
 
 export function createApp(config: Config, logger = pino({ level: config.env === 'test' ? 'silent' : 'info' })) {
@@ -52,6 +53,7 @@ export function createApp(config: Config, logger = pino({ level: config.env === 
   protectedRoutes.use('/endpoints', endpointRoutes(config));
   protectedRoutes.post('/events', ingestLimiter);
   protectedRoutes.use('/events', eventRoutes());
+  protectedRoutes.use('/event-types', eventTypeRoutes());
   protectedRoutes.use('/deliveries', deliveryRoutes());
   protectedRoutes.use('/dlq', dlqRoutes());
   protectedRoutes.get('/stats/overview', async (req, res) => {

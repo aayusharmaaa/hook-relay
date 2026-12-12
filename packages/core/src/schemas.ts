@@ -78,6 +78,17 @@ export const listDeliveriesQuerySchema = listQuerySchema.extend({
   endpointId: z.string().max(64).optional(),
 });
 
+export const listEventTypesQuerySchema = z.object({
+  /** Prefix filter. Same characters as an event type, so any prefix of a real type is valid. */
+  q: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .regex(/^[a-z0-9_.]+$/, 'q must be the start of an event type: lowercase letters, digits, "_" and "."')
+    .optional(),
+});
+
 export const bulkReplaySchema = z.union([
   z.object({ deliveryIds: z.array(z.string().max(64)).min(1).max(500) }),
   z.object({ endpointId: z.string().max(64).optional(), all: z.literal(true) }),

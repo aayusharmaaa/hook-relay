@@ -18,6 +18,8 @@ const eventSchema = new Schema(
 eventSchema.index({ projectId: 1, idempotencyKey: 1 }, { unique: true });
 eventSchema.index({ projectId: 1, _id: -1 });
 eventSchema.index({ projectId: 1, type: 1, _id: -1 });
+// Time-window counts (event types' count24h, the overview's events24h).
+eventSchema.index({ projectId: 1, createdAt: -1 });
 
 export type EventDoc = InferSchemaType<typeof eventSchema> & { _id: string; createdAt: Date };
 export const Event = model('Event', eventSchema);

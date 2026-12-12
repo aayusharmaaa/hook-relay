@@ -153,7 +153,15 @@ Code0's answer (summary):
 
 It offered three options: (A) revise the plan with both the stronger test and the `limit + 1` fix on all lists, (B) only the stronger test, (C) approve as is.
 
-_To fill in: which option you chose and why._
+I chose **A**. _To fill in: why, in one line._
+
+**Revised plan** (summary): Code0 resubmitted with option A.
+
+- `page()` in `serialize.ts` now takes up to `limit + 1` items, returns `limit`, and sets `nextCursor` only when the extra item exists. Applied to unfiltered events, filtered events and `GET /v1/deliveries`. Response shape unchanged.
+- The filtered scan collects `limit + 1` distinct event ids in batches of `(limit + 1) × 2`; `nextCursor` is `ids[limit - 1]` when the extra id exists.
+- It checked the dashboard: only the Events page reads `nextCursor`; the DLQ, endpoint detail and overview pages read only `data`, so no frontend change is needed.
+- Tests: (a) 200 events, 30 oldest dead, all 30 found once, newest first; (b) 3 endpoints per event with 1 or 2 dead deliveries alternating, paged with every `limit` from 1 to 4, so a batch boundary falls inside an event's deliveries without depending on the batch size; (c) no trailing empty page for events, filtered events and deliveries, plus `limit=7` giving pages of 7, 7, 6 ending in `null`.
+- Built in four steps: indexes, the `limit + 1` change, the filtered scan, the tests.
 
 **Code0's response: implementation**
 

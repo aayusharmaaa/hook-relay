@@ -58,10 +58,7 @@ export async function overview(projectId: string, now = new Date()) {
 
   const [events24h, statusCounts, attemptTotals, latencies, throughput] = await Promise.all([
     Event.countDocuments({ projectId, createdAt: { $gte: since } }),
-    Delivery.aggregate<{ _id: string; n: number }>([
-      { $match: { projectId } },
-      { $group: { _id: '$status', n: { $sum: 1 } } },
-    ]),
+    Delivery.aggregate<{ _id: string; n: number }>([{ $match: { projectId } }, { $group: { _id: '$status', n: { $sum: 1 } } }]),
     Attempt.aggregate<{ total: number; ok: number }>([
       { $match: { projectId, at: { $gte: since } } },
       {

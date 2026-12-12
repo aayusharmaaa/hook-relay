@@ -39,9 +39,6 @@ export type EndpointDoc = InferSchemaType<typeof endpointSchema> & { _id: string
 export const Endpoint = model('Endpoint', endpointSchema);
 
 /** Secrets that should sign outgoing requests right now. */
-export function activeSecrets(
-  secrets: { value: string; expiresAt?: Date | null }[],
-  now: Date = new Date(),
-): string[] {
+export function activeSecrets(secrets: { value: string; expiresAt?: Date | null }[], now: Date = new Date()): string[] {
   return secrets.filter((s) => !s.expiresAt || s.expiresAt > now).map((s) => s.value);
 }

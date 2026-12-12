@@ -49,7 +49,10 @@ export function eventRoutes() {
       if (q.status) dFilter.status = q.status;
       if (q.endpointId) dFilter.endpointId = q.endpointId;
       if (q.cursor) dFilter.eventId = { $lt: q.cursor };
-      const ids = await Delivery.find(dFilter, { eventId: 1 }).sort({ eventId: -1 }).limit(q.limit * 5).lean();
+      const ids = await Delivery.find(dFilter, { eventId: 1 })
+        .sort({ eventId: -1 })
+        .limit(q.limit * 5)
+        .lean();
       filter._id = { $in: [...new Set(ids.map((d) => d.eventId))] };
     }
 

@@ -1,0 +1,76 @@
+name: hookrelay
+
+x-server: &server
+  build:
+    context: .
+    target: server
+  restart: unless-stopped
+  depends_on:
+    mongo:
+      condition: service_healthy
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    ports: ['27017:27017']
+    volumes: [mongo-data:/data/db]
+    healthcheck:
+      test: ['CMD', 'mongosh', '--quiet', '--eval', 'db.runCommand({ ping: 1 }).ok']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    <<: *server
+    command: ['npm', 'start', '-w', '@hookrelay/api']
+    ports: ['3001:3001']
+    environment:
+      MONGO_URL: mongodb://mongo:27017/hookrelay
+      JWT_SECRET: ${JWT_SECRET:-local-demo-secret-change-me-please}
+      CORS_ORIGINS: http://localhost:5173
+      # The Chaos Receiver lives on the private Docker network: trust it by name. Everything else private stays blocked.
+      ALLOWED_PRIVATE_HOSTS: receiver
+    healthcheck:
+      test: ['CMD', 'wget', '-qO-', 'http://localhost:3001/healthz']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  worker:
+    <<: *server
+    command: ['npm', 'start', '-w', '@hookrelay/worker']
+    # Two workers competing for the same queue: the lease-based claim keeps them from double-sending.
+    deploy:
+      replicas: 2
+    environment:
+      MONGO_URL: mongodb://mongo:27017/hookrelay
+      ALLOWED_PRIVATE_HOSTS: receiver
+      WORKER_CONCURRENCY: 10
+      # Short retry delays so retries are visible in a demo. Production values would be minutes to hours.
+      RETRY_BASE_MS: 2000
+      RETRY_CAP_MS: 60000
+      RETRY_MAX_ATTEMPTS: 8
+
+  receiver:
+    <<: *server
+    depends_on: []
+    command: ['npm', 'start', '-w', '@hookrelay/receiver']
+    ports: ['4000:4000']
+    environment:
+      CORS_ORIGINS: http://localhost:5173
+
+  web:
+    build:
+      context: .
+      target: web
+      args:
+        VITE_API_URL: http://localhost:3001
+        VITE_RECEIVER_URL: http://localhost:4000
+        VITE_RECEIVER_INTERNAL_URL: http://receiver:4000
+    restart: unless-stopped
+    ports: ['5173:80']
+    depends_on: [api]
+
+volumes:
+  mongo-data:

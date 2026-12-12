@@ -57,7 +57,10 @@ async function ingest(key = 'key-1', type = 'payment.succeeded') {
 /** Claims and processes until the delivery reaches a final state, making it due each time. */
 async function runToCompletion(deliveryId: string, context = ctx()) {
   for (let i = 0; i < 20; i++) {
-    await Delivery.updateOne({ _id: deliveryId, status: { $in: ['pending', 'retrying'] } }, { $set: { nextAttemptAt: new Date(0) } });
+    await Delivery.updateOne(
+      { _id: deliveryId, status: { $in: ['pending', 'retrying'] } },
+      { $set: { nextAttemptAt: new Date(0) } },
+    );
     const job = await claimNext(context.workerId, 30_000);
     if (!job) break;
     await processDelivery(job, context);
@@ -281,7 +284,10 @@ describe('circuit breaker', () => {
   it('opens after repeated failures and then defers without spending attempts', async () => {
     const { ep } = await createEndpoint();
     receiver.respondWith(() => ({ status: 500 }));
-    const breaker = ctx({ circuit: { failureThreshold: 2, cooldownMs: 60_000 }, retryPolicy: { baseMs: 1, capMs: 1, maxAttempts: 10, minMs: 1 } });
+    const breaker = ctx({
+      circuit: { failureThreshold: 2, cooldownMs: 60_000 },
+      retryPolicy: { baseMs: 1, capMs: 1, maxAttempts: 10, minMs: 1 },
+    });
 
     for (let i = 0; i < 3; i++) await ingest(`cb-${i}`);
     for (let i = 0; i < 2; i++) {

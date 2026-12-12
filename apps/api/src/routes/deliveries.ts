@@ -33,7 +33,11 @@ export function deliveryRoutes() {
     const delivery = await Delivery.findOne({ _id: req.params.id, projectId }, { status: 1 }).lean();
     if (!delivery) throw notFound('Delivery');
     if (!['dead', 'succeeded'].includes(delivery.status)) {
-      throw new AppError(409, 'DELIVERY_NOT_FINISHED', `Delivery is ${delivery.status}; only finished deliveries can be replayed`);
+      throw new AppError(
+        409,
+        'DELIVERY_NOT_FINISHED',
+        `Delivery is ${delivery.status}; only finished deliveries can be replayed`,
+      );
     }
     const replayed = await replayDeliveries({ projectId, deliveryIds: [delivery._id] });
     res.status(202).json({ data: { replayed } });

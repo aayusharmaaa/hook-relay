@@ -33,12 +33,7 @@ export interface SignedHeaders {
   'webhook-signature': string;
 }
 
-export function buildSignedHeaders(
-  secrets: string[],
-  msgId: string,
-  body: string,
-  now: Date = new Date(),
-): SignedHeaders {
+export function buildSignedHeaders(secrets: string[], msgId: string, body: string, now: Date = new Date()): SignedHeaders {
   if (secrets.length === 0) throw new Error('At least one secret is required to sign a webhook');
   const timestamp = Math.floor(now.getTime() / 1000);
   return {

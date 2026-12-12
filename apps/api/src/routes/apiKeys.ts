@@ -11,7 +11,9 @@ export function apiKeyRoutes() {
   router.use(requireSession);
 
   router.get('/', async (req, res) => {
-    const keys = await ApiKey.find({ projectId: auth(req).projectId }).sort({ createdAt: -1 }).lean();
+    const keys = await ApiKey.find({ projectId: auth(req).projectId })
+      .sort({ createdAt: -1 })
+      .lean();
     res.json({ data: keys.map(withId) });
   });
 

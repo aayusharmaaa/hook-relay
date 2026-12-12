@@ -98,8 +98,7 @@ export async function fanOut(event: EventDoc, onlyEndpointId?: string): Promise<
   } catch (err) {
     // Duplicates mean those deliveries already exist from an earlier, interrupted ingest. Anything else is real.
     const writeErrors = (err as { writeErrors?: { code?: number; err?: { code?: number } }[] }).writeErrors;
-    const onlyDuplicates =
-      Array.isArray(writeErrors) && writeErrors.every((e) => (e.code ?? e.err?.code) === 11000);
+    const onlyDuplicates = Array.isArray(writeErrors) && writeErrors.every((e) => (e.code ?? e.err?.code) === 11000);
     if (!onlyDuplicates && !isDuplicateKey(err)) throw err;
   }
   return Delivery.countDocuments({ eventId: event._id });

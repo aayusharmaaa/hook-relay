@@ -59,7 +59,9 @@ export function endpointRoutes(config: Config) {
   });
 
   router.get('/:id/secret', async (req, res) => {
-    const ep = await Endpoint.findOne({ _id: req.params.id, projectId: auth(req).projectId }).select('+secrets').lean();
+    const ep = await Endpoint.findOne({ _id: req.params.id, projectId: auth(req).projectId })
+      .select('+secrets')
+      .lean();
     if (!ep) throw notFound('Endpoint');
     const current = ep.secrets.find((s) => !s.expiresAt) ?? ep.secrets.at(-1);
     res.json({ data: { secret: current?.value, activeSecrets: activeSecrets(ep.secrets).length } });

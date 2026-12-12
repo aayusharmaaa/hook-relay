@@ -20,13 +20,7 @@ export interface DeliveryContext {
   random?: () => number;
 }
 
-export type ProcessResult =
-  | 'succeeded'
-  | 'retrying'
-  | 'dead'
-  | 'deferred_paused'
-  | 'deferred_circuit'
-  | 'lease_lost';
+export type ProcessResult = 'succeeded' | 'retrying' | 'dead' | 'deferred_paused' | 'deferred_circuit' | 'lease_lost';
 
 interface HttpResult {
   status: number | null;

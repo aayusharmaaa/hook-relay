@@ -126,9 +126,7 @@ export function createReceiver(options: { corsOrigins: string[]; timeoutHangMs?:
 
     if (status === 429) res.setHeader('Retry-After', '5');
     if (res.headersSent || res.destroyed) return;
-    res.status(status).json(
-      status < 300 ? { received: true, duplicate } : { error: `Chaos Receiver is in "${mode}" mode` },
-    );
+    res.status(status).json(status < 300 ? { received: true, duplicate } : { error: `Chaos Receiver is in "${mode}" mode` });
   });
 
   return { app, state };

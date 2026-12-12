@@ -40,7 +40,9 @@ describe('auth', () => {
 
   it('rejects a duplicate email with 409', async () => {
     await signUp();
-    const res = await request(app).post('/v1/auth/register').send({ name: 'X', email: 'aayush@example.com', password: 'another-pass' });
+    const res = await request(app)
+      .post('/v1/auth/register')
+      .send({ name: 'X', email: 'aayush@example.com', password: 'another-pass' });
     expect(res.status).toBe(409);
     expect(res.body.error.code).toBe('EMAIL_TAKEN');
   });

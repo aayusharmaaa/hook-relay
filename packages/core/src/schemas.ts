@@ -57,11 +57,7 @@ export const eventCreateSchema = z.object({
   payload: z.record(z.unknown()),
 });
 
-export const idempotencyKeySchema = z
-  .string()
-  .trim()
-  .min(1, 'Idempotency-Key header is required')
-  .max(255);
+export const idempotencyKeySchema = z.string().trim().min(1, 'Idempotency-Key header is required').max(255);
 
 export const deliveryStatuses = ['pending', 'in_flight', 'retrying', 'succeeded', 'dead'] as const;
 export type DeliveryStatus = (typeof deliveryStatuses)[number];

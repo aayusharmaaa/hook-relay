@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { SsrfError, assertSafeUrl, isBlockedAddress } from '../../src/ssrf.js';
 
-const resolvesTo = (...addresses: string[]) => async () => addresses.map((address) => ({ address }));
+const resolvesTo =
+  (...addresses: string[]) =>
+  async () =>
+    addresses.map((address) => ({ address }));
 
 describe('isBlockedAddress', () => {
   it.each([
@@ -37,9 +40,9 @@ describe('assertSafeUrl', () => {
   });
 
   it('blocks a hostname that resolves to a private address', async () => {
-    await expect(
-      assertSafeUrl('https://internal.example.com', { lookup: resolvesTo('10.0.0.5') }),
-    ).rejects.toThrow(/private or reserved/);
+    await expect(assertSafeUrl('https://internal.example.com', { lookup: resolvesTo('10.0.0.5') })).rejects.toThrow(
+      /private or reserved/,
+    );
   });
 
   it('blocks when any one of several DNS records is private', async () => {
@@ -61,9 +64,9 @@ describe('assertSafeUrl', () => {
   });
 
   it('lets explicitly trusted hosts through, for local demos', async () => {
-    await expect(
-      assertSafeUrl('http://receiver:4000/hooks/demo', { allowedPrivateHosts: ['receiver'] }),
-    ).resolves.toBeInstanceOf(URL);
+    await expect(assertSafeUrl('http://receiver:4000/hooks/demo', { allowedPrivateHosts: ['receiver'] })).resolves.toBeInstanceOf(
+      URL,
+    );
   });
 
   it('fails closed when DNS lookup fails', async () => {

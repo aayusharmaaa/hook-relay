@@ -7,7 +7,12 @@ import { startWorker } from './worker.js';
 const csv = z
   .string()
   .default('')
-  .transform((s) => s.split(',').map((v) => v.trim()).filter(Boolean));
+  .transform((s) =>
+    s
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean),
+  );
 
 const env = z
   .object({
@@ -23,7 +28,10 @@ const env = z
     CIRCUIT_FAILURE_THRESHOLD: z.coerce.number().int().min(1).default(DEFAULT_CIRCUIT.failureThreshold),
     CIRCUIT_COOLDOWN_MS: z.coerce.number().int().positive().default(DEFAULT_CIRCUIT.cooldownMs),
     ALLOWED_PRIVATE_HOSTS: csv,
-    ALLOW_HTTP_ENDPOINTS: z.enum(['true', 'false']).default('false').transform((v) => v === 'true'),
+    ALLOW_HTTP_ENDPOINTS: z
+      .enum(['true', 'false'])
+      .default('false')
+      .transform((v) => v === 'true'),
   })
   .parse(process.env);
 

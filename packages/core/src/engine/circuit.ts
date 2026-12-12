@@ -17,9 +17,7 @@ export interface CircuitConfig {
 
 export const DEFAULT_CIRCUIT: CircuitConfig = { failureThreshold: 5, cooldownMs: 30_000 };
 
-export type CircuitDecision =
-  | { allow: true; probe: boolean }
-  | { allow: false; retryAt: Date };
+export type CircuitDecision = { allow: true; probe: boolean } | { allow: false; retryAt: Date };
 
 /** Called before sending. May atomically move open -> half_open and make this delivery the probe. */
 export async function checkCircuit(endpointId: string, now: Date = new Date()): Promise<CircuitDecision> {

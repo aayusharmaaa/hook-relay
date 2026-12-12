@@ -15,7 +15,7 @@ One real change per Code0 capability the assignment lists.
 | 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | Done (entry 4) |
 | 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | Built, browser check pending (entry 5) |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
-| 7 | Testing | Tests for the worker loop (`startWorker`, `stop()`), plus `scripts/loadtest.ts` (5,000 events, 2 workers, zero lost) | Break `stop()` on purpose and see the test fail; load test numbers in README | |
+| 7 | Testing | Tests for the worker loop (`startWorker`, `stop()`), plus `scripts/loadtest.ts` (5,000 events, 2 workers, zero lost) | Break `stop()` on purpose and see the test fail; load test numbers in README | Done (entry 6) |
 
 ## Entries
 
@@ -26,6 +26,7 @@ One real change per Code0 capability the assignment lists.
 | 3 | 2026-12-12 | Database integration | `events.ts`, `delivery.ts`, `api.test.ts` |
 | 4 | 2026-12-13 | API creation | `routes/eventTypes.ts`, `services/eventTypes.ts`, `schemas.ts`, `event.ts` |
 | 5 | 2026-12-13 | Component development | `EventTypeCombobox.tsx`, `lib/combobox.ts`, `lib/api.ts`, `Events.tsx` |
+| 6 | 2026-12-13 | Testing | `worker.test.ts`, `scripts/loadtest.ts` |
 
 ---
 
@@ -357,6 +358,67 @@ The front end for activity 4's route: pick a real event type instead of typing i
 - _Pending: the browser checks (keyboard, wrap, `foo` + Enter, Esc, click outside, ×, error state with the API stopped)_
 
 **Commits:** [`66af57e`](https://github.com/aayusharmaaa/hook-relay/commit/66af57e), [`6704833`](https://github.com/aayusharmaaa/hook-relay/commit/6704833), [`9d8b5bb`](https://github.com/aayusharmaaa/hook-relay/commit/9d8b5bb)
+
+---
+
+## 6. Worker tests and a load test
+
+- **When:** 2026-12-13
+- **Activity:** Testing (plan item 7; item 6, the refactor, was skipped)
+- **Files:** `apps/worker/test/integration/worker.test.ts`, `apps/worker/tsconfig.json`, `scripts/loadtest.ts`, `package.json`
+
+**Prompt to Code0**
+
+> Add integration tests for the worker, plus a load test that proves no delivery is lost or duplicated. (Full prompt: pickup, `stop()` waits for in-flight work, `stop()` interrupts idle sleeps, two workers never double-deliver, a crashed worker's lease is reclaimed; a 5,000-event load test with 2 workers counting receiver hits per `webhook-id`; break `stop()` twice on purpose.)
+
+**Code0's response: plan** (summary)
+
+Four decisions it flagged:
+
+1. The idle-stop test uses a 10 s idle sleep. At the 500 ms default, a `stop()` that never wakes sleeping slots would still finish under 1 s, so the test would prove nothing
+2. Workers start before ingest, so latency measures delivery rather than time queued before any worker ran
+3. The load test uses its own throwaway database and drops it
+4. A duplicate means a second HTTP hit for the same `webhook-id`
+
+**Code0's response: build** (summary)
+
+- 5 worker tests, reusing the existing `db.ts` and `receiver.ts` helpers
+- `npm run loadtest`: 2 workers × 10 slots, 5,000 events, exits 1 on anything missing, duplicated or undelivered
+
+**Break on purpose** (restored afterwards; `worker.ts` unchanged in the final commits):
+
+| Break | Result |
+|---|---|
+| A: idle slots not woken | Failed: "stop() resolves quickly while every slot is asleep" took 9,906 ms against 1,000 |
+| B: in-flight work not awaited | Failed: "stop() waits for an in-flight delivery" (still `in_flight`), plus "two workers…" (201 ids: the previous test's delivery landed late) |
+
+**Load test** (two runs)
+
+| | Run 1 | Run 2 |
+|---|---|---|
+| Missing / duplicates / not succeeded | 0 / 0 / 0 | 0 / 0 / 0 |
+| Attempts | 5,000 | 5,000 |
+| Split between workers | 2,475 / 2,525 | 2,493 / 2,507 |
+| Total time | 73.8 s | 62.4 s |
+| Deliveries per second | 67.7 | 80.2 |
+| Latency p50 / p95 | 40.5 s / 49.5 s | 31.5 s / 38.1 s |
+
+**Finding Code0 raised:** ingest runs at ~210 events/s but delivery at only 68–80/s, so a backlog builds and latency is mostly queue time. Its unconfirmed suspects: about six database round trips per delivery, a circuit-reset write to the endpoint on every success, and every worker competing for the same oldest rows. Not fixed; recorded as a known limitation.
+
+**What I used it for**
+
+Proof for the README's main claim: 5,000 deliveries across two workers, none lost, none sent twice.
+
+- Kept the 10 s idle sleep: it's what makes the idle test meaningful
+- Accepted the extra failure in break B; it comes from `stop()` returning early, which is the bug being tested
+
+**Verified by**
+
+- Re-run by hand after the build: `npx vitest run` → `Tests 137 passed (137)`
+- `npm run typecheck` (Code0 couldn't run it): clean, including the new worker test
+- ESLint on `apps/worker` and `scripts`: clean
+
+**Commits:** [`05276b6`](https://github.com/aayusharmaaa/hook-relay/commit/05276b6), [`bfd2aea`](https://github.com/aayusharmaaa/hook-relay/commit/bfd2aea)
 
 ---
 

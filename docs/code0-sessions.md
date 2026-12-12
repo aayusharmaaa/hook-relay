@@ -12,7 +12,7 @@ One real change per Code0 capability the assignment lists.
 | 1 | Application understanding | Walk through the architecture and event flow | Read the files it cites | Done (entry 1) |
 | 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | Done (entry 2) |
 | 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | Done (entry 3) |
-| 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | Built, awaiting commit (entry 4) |
+| 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | Done (entry 4) |
 | 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
 | 7 | Testing | Tests for the worker loop (`startWorker`, `stop()`), plus `scripts/loadtest.ts` (5,000 events, 2 workers, zero lost) | Break `stop()` on purpose and see the test fail; load test numbers in README | |
@@ -270,9 +270,12 @@ _To fill in._
 **Verified by**
 
 - Code0: 115/115, explain() plan, escaping removal caught by the test.
-- _To fill in: your own test run._
+- My own run before committing, in Command Prompt against the MongoDB in Docker: `set MONGO_URL=mongodb://localhost:27017&& npx vitest run` → `Tests 115 passed (115)`.
+- Re-run after bringing the commits onto `main`: `Test Files 6 passed (6)`, `Tests 115 passed (115)`.
 
-**Commit:** _pending_
+**Merging onto main** (done outside Code0)**:** rebasing onto `main` replayed Code0's three commits twice and conflicted on its task file in `.code0/tasks/`. The rebase was aborted and `main` rebuilt from `origin/main` plus Code0's three original commits (Code0 co-author lines kept). The result has the same files as the merged branch.
+
+**Commits:** [`f204e8c`](https://github.com/aayusharmaaa/hook-relay/commit/f204e8c), [`863f4ec`](https://github.com/aayusharmaaa/hook-relay/commit/863f4ec), [`e2e9bb0`](https://github.com/aayusharmaaa/hook-relay/commit/e2e9bb0)
 
 ---
 

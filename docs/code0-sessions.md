@@ -163,6 +163,25 @@ I chose **A**. _To fill in: why, in one line._
 - Tests: (a) 200 events, 30 oldest dead, all 30 found once, newest first; (b) 3 endpoints per event with 1 or 2 dead deliveries alternating, paged with every `limit` from 1 to 4, so a batch boundary falls inside an event's deliveries without depending on the batch size; (c) no trailing empty page for events, filtered events and deliveries, plus `limit=7` giving pages of 7, 7, 6 ending in `null`.
 - Built in four steps: indexes, the `limit + 1` change, the filtered scan, the tests.
 
+**Second review: does the test reach the batch boundary?**
+
+> Before I approve: I think test (b) never exercises the batch-boundary path. A batch holds (limit + 1) × 2 deliveries, and no event in that test has more than 2 dead deliveries, so every batch already contains at least limit + 1 distinct events and the scan always stops after the first batch. The "continue with $lt" code never runs. Can you confirm, and change the test so a batch really does end in the middle of an event's deliveries? For example, give some events 3 dead deliveries out of 3 endpoints, so with limit=3 a batch of 8 ends partway through the third event. Then show me the test fails if the $lt continuation is broken, e.g. by changing $lt to $lte.
+
+Code0's answer (summary):
+
+- **Confirmed** the gap, and found the 200-event test (a) has it too (one delivery per event, so one batch always suffices).
+- **Corrected part of my suggestion:**
+
+> $lte only changes what the test sees when one event alone fills a whole batch. The batch's last id is then that same event, so $lte fetches the same batch again and the request never finishes.
+
+  In my "partway through an event" example, `$lte` just re-reads a few adjacent deliveries that the duplicate check drops, so the output stays correct and the test wouldn't fail.
+- **Redesigned test (b):** 5 endpoints, 8 events with `5, 3, 3, 1, 5, 2, 3, 1` dead deliveries (newest first), paged with every `limit` from 1 to 4, 10 s timeout.
+  - `limit=1` (batch of 4): event 1 alone fills the batch, so the scan must continue past it; `$lte` loops forever and the test times out.
+  - `limit=3` (batch of 8): events 1 and 2 give only 2 of the 4 distinct ids needed, so the scan continues; the second batch ends after 4 of event 5's 5 deliveries.
+- **Added a final task** to prove the tests can fail, by breaking the code three ways and restoring it: `$lt` → `$lte` (timeout at `limit=1`), no continuation (missing events, early null cursor), no duplicate check (repeated events). Plus: the 200-event test fails on the current route.
+
+_To fill in: your check of the batch arithmetic above._
+
 **Code0's response: implementation**
 
 _Pending approval._

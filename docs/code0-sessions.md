@@ -13,7 +13,7 @@ One real change per Code0 capability the assignment lists.
 | 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | Done (entry 2) |
 | 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | Done (entry 3) |
 | 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | Done (entry 4) |
-| 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
+| 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | Plan under review (entry 5) |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
 | 7 | Testing | Tests for the worker loop (`startWorker`, `stop()`), plus `scripts/loadtest.ts` (5,000 events, 2 workers, zero lost) | Break `stop()` on purpose and see the test fail; load test numbers in README | |
 
@@ -25,6 +25,7 @@ One real change per Code0 capability the assignment lists.
 | 2 | 2026-12-12 | Debugging | `circuit.ts`, `engine.test.ts` |
 | 3 | 2026-12-12 | Database integration | `events.ts`, `delivery.ts`, `api.test.ts` |
 | 4 | 2026-12-13 | API creation | `routes/eventTypes.ts`, `services/eventTypes.ts`, `schemas.ts`, `event.ts` |
+| 5 | 2026-12-13 | Component development | `EventTypeCombobox.tsx`, `lib/combobox.ts`, `lib/api.ts`, `Events.tsx` |
 
 ---
 
@@ -292,6 +293,37 @@ The backend for activity 5's event-type dropdown.
 **Merging onto main** (done outside Code0)**:** rebasing onto `main` replayed Code0's three commits twice and conflicted on its task file in `.code0/tasks/`. The rebase was aborted and `main` rebuilt from `origin/main` plus Code0's three original commits (Code0 co-author lines kept). The result has the same files as the merged branch.
 
 **Commits:** [`f204e8c`](https://github.com/aayusharmaaa/hook-relay/commit/f204e8c), [`863f4ec`](https://github.com/aayusharmaaa/hook-relay/commit/863f4ec), [`e2e9bb0`](https://github.com/aayusharmaaa/hook-relay/commit/e2e9bb0)
+
+---
+
+## 5. Event-type combobox on the Events page
+
+- **When:** 2026-12-13
+- **Activity:** Component development
+- **Files (planned):** `apps/web/src/lib/combobox.ts`, `apps/web/test/unit/combobox.test.ts`, `apps/web/src/lib/api.ts`, `apps/web/src/lib/useDebouncedValue.ts`, `apps/web/src/components/EventTypeCombobox.tsx`, `apps/web/src/pages/Events.tsx`, `apps/web/tsconfig.json`
+
+**Prompt to Code0**
+
+> Replace the free-text type filter on the Events page with an EventTypeCombobox component, and unit-test its logic. (Full prompt: WAI-ARIA combobox, debounced `GET /v1/event-types?q=`, 24h counts with zero-count types dimmed, free text on Enter, clear button, loading/empty/error states, existing spring motion and reduced motion; keyboard logic in a pure reducer with unit tests, then break it twice on purpose.)
+
+**Code0's response: plan** (summary)
+
+- **Pure reducer** in `lib/combobox.ts`: input, open/close, arrows with wrap-around, hover, Enter (highlighted option or free text), click, Esc, clear, options changing. An identical refetched list keeps the highlight.
+- **Tests first** in `test/unit/combobox.test.ts`, and `test` added to the web tsconfig so typecheck covers them.
+- **Client hook** `useEventTypes`: 200 ms debounce, previous results kept while loading, fetches only while the list is open.
+- **Component:** `role=combobox/listbox/option` with `aria-activedescendant`; spring like `Dialog`, sliding highlight like `Segmented`; reduced motion handled by the existing `MotionConfig`.
+- **Break on purpose:** remove wrap-around, then make Enter ignore free text; report which tests fail.
+
+Decisions it flagged for approval:
+
+1. The filter now applies on commit (pick, Enter, ×), not on every keystroke
+2. Esc / click outside put the box back to the applied filter
+3. Enter on empty text clears the filter
+4. Text that can't be a type (`Payment`, `pay*`) isn't sent to the API, which would return 400
+
+Risk it flagged: nothing renders the component in tests, so focus, ARIA and animation are checked by hand.
+
+**Plan review:** _pending_
 
 ---
 

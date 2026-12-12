@@ -37,6 +37,9 @@ deliverySchema.index({ status: 1, nextAttemptAt: 1 });
 deliverySchema.index({ status: 1, leaseUntil: 1 });
 deliverySchema.index({ projectId: 1, status: 1, _id: -1 });
 deliverySchema.index({ endpointId: 1, status: 1 });
+// GET /v1/events?status= / ?endpointId=: walk matching deliveries in event order, paging on eventId.
+deliverySchema.index({ projectId: 1, status: 1, eventId: -1 });
+deliverySchema.index({ projectId: 1, endpointId: 1, eventId: -1 });
 
 export type DeliveryDoc = InferSchemaType<typeof deliverySchema> & { _id: string; createdAt: Date; updatedAt: Date };
 export const Delivery = model('Delivery', deliverySchema);

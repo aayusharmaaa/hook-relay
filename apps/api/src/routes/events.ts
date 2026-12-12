@@ -40,35 +40,34 @@ export function eventRoutes() {
     const { projectId } = auth(req);
     const q = parse(listEventsQuerySchema, req.query);
 
+    const withStatuses = async <E extends { _id: string }>(events: E[]) => {
+      const summaries = await Delivery.aggregate<{ _id: string; statuses: string[] }>([
+        { $match: { eventId: { $in: events.map((e) => e._id) } } },
+        { $group: { _id: '$eventId', statuses: { $push: '$status' } } },
+      ]);
+      const byEvent = new Map(summaries.map((s) => [s._id, s.statuses]));
+      return events.map((e) => ({ ...withId(e), deliveryStatuses: byEvent.get(e._id) ?? [] }));
+    };
+
+    if (q.status || q.endpointId) {
+      // Delivery-level filters: find the page's events through their deliveries.
+      const ids = await matchingEventIds(projectId, q);
+      const pageIds = ids.slice(0, q.limit);
+      const events = await Event.find({ projectId, _id: { $in: pageIds } }, { requestHash: 0 }).sort({ _id: -1 }).lean();
+      res.json({
+        data: await withStatuses(events),
+        // From the ids, not the event documents: a missing event can't end pagination early.
+        nextCursor: ids.length > q.limit ? pageIds.at(-1)! : null,
+      });
+      return;
+    }
+
     const filter: Record<string, unknown> = { projectId };
     if (q.type) filter.type = q.type;
     if (q.cursor) filter._id = { $lt: q.cursor };
-    if (q.status || q.endpointId) {
-      // Delivery-level filters: find matching events through their deliveries.
-      const dFilter: Record<string, unknown> = { projectId };
-      if (q.status) dFilter.status = q.status;
-      if (q.endpointId) dFilter.endpointId = q.endpointId;
-      if (q.cursor) dFilter.eventId = { $lt: q.cursor };
-      const ids = await Delivery.find(dFilter, { eventId: 1 })
-        .sort({ eventId: -1 })
-        .limit(q.limit * 5)
-        .lean();
-      filter._id = { $in: [...new Set(ids.map((d) => d.eventId))] };
-    }
-
-    const events = await Event.find(filter, { requestHash: 0 }).sort({ _id: -1 }).limit(q.limit).lean();
-    const summaries = await Delivery.aggregate<{ _id: string; statuses: string[] }>([
-      { $match: { eventId: { $in: events.map((e) => e._id) } } },
-      { $group: { _id: '$eventId', statuses: { $push: '$status' } } },
-    ]);
-    const byEvent = new Map(summaries.map((s) => [s._id, s.statuses]));
-
-    res.json(
-      page(
-        events.map((e) => ({ ...withId(e), deliveryStatuses: byEvent.get(e._id) ?? [] })),
-        q.limit,
-      ),
-    );
+    // One extra row tells page() whether there is a next page.
+    const rows = await Event.find(filter, { requestHash: 0 }).sort({ _id: -1 }).limit(q.limit + 1).lean();
+    res.json(page(await withStatuses(rows), q.limit));
   });
 
   /** One event with every delivery and every attempt: the data behind the delivery timeline. */
@@ -99,4 +98,41 @@ export function eventRoutes() {
   });
 
   return router;
+}
+
+/**
+ * Ids of the newest `limit + 1` distinct events (below the cursor) that have a delivery matching the
+ * filters, newest first. The extra id only signals that another page exists.
+ *
+ * Deliveries are read in eventId order through the { projectId, status | endpointId, eventId } indexes,
+ * a batch at a time. Sorting by eventId keeps an event's deliveries next to each other, so comparing
+ * with the last id collected is enough to skip repeats. When a batch runs out before enough events
+ * are found, the next batch starts strictly below the batch's last eventId: that event is already
+ * collected, so its unread deliveries are skipped, and every batch makes progress.
+ */
+async function matchingEventIds(
+  projectId: string,
+  q: { limit: number; cursor?: string; status?: string; endpointId?: string; type?: string },
+): Promise<string[]> {
+  const want = q.limit + 1;
+  const batchSize = want * 2;
+  const base: Record<string, unknown> = { projectId };
+  if (q.status) base.status = q.status;
+  if (q.endpointId) base.endpointId = q.endpointId;
+  if (q.type) base.eventType = q.type;
+
+  const ids: string[] = [];
+  let before = q.cursor;
+  for (;;) {
+    const batch = await Delivery.find(before ? { ...base, eventId: { $lt: before } } : base, { _id: 0, eventId: 1 })
+      .sort({ eventId: -1 })
+      .limit(batchSize)
+      .lean();
+    for (const d of batch) {
+      if (d.eventId !== ids.at(-1)) ids.push(d.eventId);
+      if (ids.length === want) return ids;
+    }
+    if (batch.length < batchSize) return ids;
+    before = batch.at(-1)!.eventId;
+  }
 }

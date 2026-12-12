@@ -16,13 +16,16 @@ export function deliveryRoutes() {
     if (q.endpointId) filter.endpointId = q.endpointId;
     if (q.cursor) filter._id = { $lt: q.cursor };
 
-    const deliveries = await Delivery.find(filter).sort({ _id: -1 }).limit(q.limit).lean();
+    // One extra row tells page() whether there is a next page.
+    const rows = await Delivery.find(filter).sort({ _id: -1 }).limit(q.limit + 1).lean();
+    const deliveries = rows.slice(0, q.limit);
     const endpoints = await Endpoint.find({ _id: { $in: [...new Set(deliveries.map((d) => d.endpointId))] } }, { url: 1 }).lean();
     const urlById = new Map(endpoints.map((ep) => [ep._id, ep.url]));
 
     res.json(
       page(
-        deliveries.map((d) => ({ ...withId(d), endpointUrl: urlById.get(d.endpointId) ?? null })),
+        // rows, not deliveries: the extra row is dropped by page() and only sets nextCursor.
+        rows.map((d) => ({ ...withId(d), endpointUrl: urlById.get(d.endpointId) ?? null })),
         q.limit,
       ),
     );

@@ -1,6 +1,6 @@
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
-import { Delivery, Endpoint } from '@hookrelay/core';
+import { Delivery, Endpoint, Event } from '@hookrelay/core';
 import { useTestDb } from '../../../../packages/core/test/helpers/db.js';
 import { createApp } from '../../src/app.js';
 import { loadConfig } from '../../src/config.js';
@@ -214,6 +214,138 @@ describe('events', () => {
     expect(res.status).toBe(200);
     expect(res.body.data).toMatchObject({ events24h: 1, deliveries: { pending: 1 } });
     expect(res.body.data.throughput).toHaveLength(60);
+  });
+
+  describe('pagination', () => {
+    /** Signs up, creates `endpoints` endpoints and `count` events. Returns event ids newest first. */
+    async function seed(count: number, endpoints = 1) {
+      const token = await signUp();
+      for (let i = 0; i < endpoints; i++) {
+        const ep = await createEndpoint(token, { url: `http://receiver:4000/hooks/ep${i}` });
+        expect(ep.status).toBe(201);
+      }
+      const key = await request(app).post('/v1/api-keys').set('Authorization', `Bearer ${token}`).send({ name: 'k' });
+      const ids: string[] = [];
+      for (let start = 0; start < count; start += 25) {
+        const batch = Array.from({ length: Math.min(25, count - start) }, (_, j) =>
+          send(key.body.data.key, `evt-${start + j}`, { type: 'payment.succeeded', payload: { n: start + j } }),
+        );
+        for (const res of await Promise.all(batch)) {
+          expect(res.status).toBe(202);
+          ids.push(res.body.data.id);
+        }
+      }
+      // Newest first, the order the API pages in (ids are compared as plain strings, as MongoDB does).
+      return { token, ids: ids.sort().reverse() };
+    }
+
+    /** Follows nextCursor to the end and returns every page. */
+    type Page = { data: { id: string }[]; nextCursor: string | null };
+
+    async function pageAll(token: string, path: string, limit: number) {
+      const pages: Page[] = [];
+      let cursor: string | null = null;
+      for (let i = 0; i < 100; i++) {
+        const sep = path.includes('?') ? '&' : '?';
+        const res: request.Response = await request(app)
+          .get(`${path}${sep}limit=${limit}${cursor ? `&cursor=${cursor}` : ''}`)
+          .set('Authorization', `Bearer ${token}`);
+        expect(res.status).toBe(200);
+        const body = res.body as Page;
+        pages.push(body);
+        cursor = body.nextCursor;
+        if (!cursor) return pages;
+      }
+      throw new Error(`pagination of ${path} did not end after 100 pages`);
+    }
+
+    const allIds = (pages: { data: { id: string }[] }[]) => pages.flatMap((p) => p.data.map((d) => d.id));
+
+    it('finds old matches when filtering by delivery status', async () => {
+      const { token, ids } = await seed(200);
+      const oldest30 = ids.slice(-30);
+      await Delivery.updateMany({ eventId: { $in: oldest30 } }, { $set: { status: 'dead' } });
+
+      const pages = await pageAll(token, '/v1/events?status=dead', 10);
+      const found = allIds(pages);
+      expect(new Set(found).size).toBe(found.length);
+      expect(found).toEqual(oldest30);
+      expect(pages.map((p) => p.data.length)).toEqual([10, 10, 10]);
+    });
+
+    it('finds old matches when status and type are combined', async () => {
+      // Every delivery is dead, but only the 30 oldest events are payment.failed. A lookup that takes the
+      // newest N dead deliveries before applying the type filter finds none of them.
+      const { token, ids } = await seed(200);
+      const oldest30 = ids.slice(-30);
+      await Delivery.updateMany({}, { $set: { status: 'dead' } });
+      await Event.updateMany({ _id: { $in: oldest30 } }, { $set: { type: 'payment.failed' } });
+      await Delivery.updateMany({ eventId: { $in: oldest30 } }, { $set: { eventType: 'payment.failed' } });
+
+      const pages = await pageAll(token, '/v1/events?status=dead&type=payment.failed', 10);
+      expect(allIds(pages)).toEqual(oldest30);
+      expect(pages.map((p) => p.data.length)).toEqual([10, 10, 10]);
+    });
+
+    it('keeps paging when each event has many matching deliveries', async () => {
+      // 12 endpoints, all deliveries dead: the newest limit*5 deliveries can all belong to one event.
+      const { token, ids } = await seed(4, 12);
+      await Delivery.updateMany({}, { $set: { status: 'dead' } });
+
+      const pages = await pageAll(token, '/v1/events?status=dead', 2);
+      expect(allIds(pages)).toEqual(ids);
+      expect(pages.map((p) => p.data.length)).toEqual([2, 2]);
+    });
+
+    it(
+      'returns each event once when it has several matching deliveries across batch boundaries',
+      async () => {
+        // 5 endpoints, so 5 deliveries per event. Dead counts, newest first: with limit=1 (batches of 4)
+        // event 1 fills a whole batch on its own; with limit=3 (batches of 8) a batch ends partway
+        // through event 5. Both force the scan to continue into another batch.
+        const deadCounts = [5, 3, 3, 1, 5, 2, 3, 1];
+        const { token, ids } = await seed(deadCounts.length, 5);
+        for (const [i, eventId] of ids.entries()) {
+          const deliveries = await Delivery.find({ eventId }, { _id: 1 }).sort({ _id: 1 }).lean();
+          expect(deliveries).toHaveLength(5);
+          const dead = deliveries.slice(0, deadCounts[i]).map((d) => d._id);
+          await Delivery.updateMany({ _id: { $in: dead } }, { $set: { status: 'dead' } });
+        }
+
+        for (const limit of [1, 2, 3, 4]) {
+          const pages = await pageAll(token, '/v1/events?status=dead', limit);
+          expect(allIds(pages), `limit=${limit}`).toEqual(ids);
+          expect(pages.at(-1)!.nextCursor).toBeNull();
+          // Full pages: repeated deliveries of one event must not take up slots meant for other events.
+          const sizes = Array.from({ length: Math.ceil(ids.length / limit) }, (_, i) =>
+            Math.min(limit, ids.length - i * limit),
+          );
+          expect(pages.map((p) => p.data.length), `limit=${limit}: page sizes`).toEqual(sizes);
+        }
+      },
+      10_000,
+    );
+
+    it('ends with nextCursor null and no empty trailing page', async () => {
+      const { token, ids } = await seed(20);
+      const deliveryIds = (await Delivery.find({}, { _id: 1 }).lean()).map((d) => d._id).sort().reverse();
+
+      const check = async (path: string, limit: number, sizes: number[], expected: string[]) => {
+        const pages = await pageAll(token, path, limit);
+        expect(pages.map((p) => p.data.length), `${path} limit=${limit}`).toEqual(sizes);
+        expect(pages.at(-1)!.nextCursor).toBeNull();
+        expect(allIds(pages)).toEqual(expected);
+      };
+
+      await check('/v1/events', 10, [10, 10], ids);
+      await check('/v1/events', 7, [7, 7, 6], ids);
+      await check('/v1/deliveries', 10, [10, 10], deliveryIds);
+      await check('/v1/deliveries', 7, [7, 7, 6], deliveryIds);
+
+      await Delivery.updateMany({}, { $set: { status: 'dead' } });
+      await check('/v1/events?status=dead', 10, [10, 10], ids);
+      await check('/v1/events?status=dead', 7, [7, 7, 6], ids);
+    });
   });
 });
 

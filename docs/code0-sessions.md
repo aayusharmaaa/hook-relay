@@ -11,7 +11,7 @@ One real change per Code0 capability the assignment lists.
 |---|---|---|---|---|
 | 1 | Application understanding | Walk through the architecture and event flow | Read the files it cites | Done (entry 1) |
 | 2 | Debugging | Fix the circuit stuck in `half_open` when the probe's worker dies (found by Code0 in entry 1) | Integration test that fails before the fix, passes after | Done (entry 2) |
-| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | Built, awaiting commit (entry 3) |
+| 3 | Database integration | Fix `GET /v1/events?status=` dropping results on later pages; query deliveries properly and add any index it needs | Test with 200 events where only the oldest are dead; page through all of them | Done (entry 3) |
 | 4 | API creation | `GET /v1/event-types`: distinct event types with 24h counts, validated and scoped to the project | Supertest: shape, scoping, empty project | |
 | 5 | Component development | Event-type filter combobox on the Events page, fed by #4 (keyboard navigable, matches the design system) | Use it in the browser; check keyboard and reduced motion | |
 | 6 | Refactoring | Extract the "what happens next" decision in `deliver.ts` into a pure `decideNextState()` function | Existing tests still pass; new unit tests for the pure function | |
@@ -217,9 +217,9 @@ Old route on the final tests: `5 failed | 22 passed (27)`.
 **Verified by**
 
 - Code0 ran the suite (109/109) and confirmed each break fails a test.
-- _To fill in: your own run, e.g. `set MONGO_URL=mongodb://localhost:27017&& npx vitest run` in Command Prompt._
+- My own run before committing, in Command Prompt against the MongoDB in Docker: `set MONGO_URL=mongodb://localhost:27017&& npx vitest run` → `Test Files 6 passed (6)`, `Tests 109 passed (109)`.
 
-**Commit:** _pending_
+**Commit:** [`f1ae2aa`](https://github.com/aayusharmaaa/hook-relay/commit/f1ae2aa)
 
 ---
 

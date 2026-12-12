@@ -1,9 +1,10 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { Inbox, Search } from 'lucide-react';
+import { Inbox } from 'lucide-react';
 import { useState } from 'react';
 import { Link } from 'react-router';
+import { EventTypeCombobox } from '../components/EventTypeCombobox';
 import { Segmented } from '../components/Segmented';
-import { Button, Card, Empty, Input, Loading, PageHeader, StatusDot } from '../components/ui';
+import { Button, Card, Empty, Loading, PageHeader, StatusDot } from '../components/ui';
 import { api, type DeliveryStatus, type EventSummary, type Page } from '../lib/api';
 import { absoluteTime, relativeTime, shortId, useNow } from '../lib/format';
 
@@ -47,16 +48,7 @@ export function EventsPage() {
             { value: 'dead', label: 'Dead', tone: 'bad' },
           ]}
         />
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-faint" />
-          <Input
-            aria-label="Filter by event type"
-            placeholder="payment.succeeded"
-            value={type}
-            onChange={(e) => setType(e.target.value)}
-            className="h-9 w-64 pl-8 font-mono text-[13px]"
-          />
-        </div>
+        <EventTypeCombobox value={type} onChange={setType} label="Filter by event type" />
       </div>
 
       <Card>

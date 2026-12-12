@@ -382,3 +382,108 @@ describe('dead-letter queue', () => {
     expect(res.status).toBe(409);
   });
 });
+
+describe('event types', () => {
+  /** Sends `count` events of `type` as the given user. */
+  async function sendEvents(token: string, type: string, count: number) {
+    for (let i = 0; i < count; i++) {
+      const res = await request(app)
+        .post('/v1/events')
+        .set('Authorization', `Bearer ${token}`)
+        .set('Idempotency-Key', `${type}-${i}`)
+        .send({ type, payload: { i } });
+      expect(res.status).toBe(202);
+    }
+  }
+
+  const listTypes = (token: string, query = '') =>
+    request(app).get(`/v1/event-types${query}`).set('Authorization', `Bearer ${token}`);
+
+  /** Moves events 2 days into the past. Through the raw collection: Mongoose won't update createdAt. */
+  async function backdate(ids: string[]) {
+    await Event.collection.updateMany(
+      { _id: { $in: ids } } as Record<string, unknown>,
+      { $set: { createdAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000) } },
+    );
+  }
+
+  /** The createdAt of the type's newest event, as the API serialises it. */
+  async function newestCreatedAt(type: string) {
+    const newest = await Event.findOne({ type }).sort({ _id: -1 }).lean();
+    return newest!.createdAt.toISOString();
+  }
+
+  it('counts the last 24 hours, keeps quiet types, and sorts by count', async () => {
+    const token = await signUp();
+    await sendEvents(token, 'payment.succeeded', 3);
+    await sendEvents(token, 'invoice.paid', 3);
+    await sendEvents(token, 'payment.failed', 2);
+
+    const invoices = await Event.find({ type: 'invoice.paid' }, { _id: 1 }).sort({ _id: 1 }).lean();
+    const failed = await Event.find({ type: 'payment.failed' }, { _id: 1 }).lean();
+    await backdate([...invoices.slice(0, 2), ...failed].map((e) => e._id));
+
+    const res = await listTypes(token);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual([
+      { type: 'payment.succeeded', count24h: 3, lastSeenAt: await newestCreatedAt('payment.succeeded') },
+      { type: 'invoice.paid', count24h: 1, lastSeenAt: await newestCreatedAt('invoice.paid') },
+      { type: 'payment.failed', count24h: 0, lastSeenAt: await newestCreatedAt('payment.failed') },
+    ]);
+  });
+
+  it("only includes the caller's project", async () => {
+    const mine = await signUp('me@example.com');
+    const theirs = await signUp('them@example.com');
+    await sendEvents(mine, 'payment.succeeded', 2);
+    await sendEvents(theirs, 'payment.succeeded', 5);
+    await sendEvents(theirs, 'their.secret_type', 1);
+
+    const res = await listTypes(mine);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toHaveLength(1);
+    expect(res.body.data[0]).toMatchObject({ type: 'payment.succeeded', count24h: 2 });
+  });
+
+  it('returns an empty list for a project with no events', async () => {
+    const token = await signUp();
+    const res = await listTypes(token);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ data: [] });
+  });
+
+  it('filters by prefix with ?q=', async () => {
+    const token = await signUp();
+    // Distinct counts, so the order doesn't depend on timestamps.
+    await sendEvents(token, 'payment.succeeded', 3);
+    await sendEvents(token, 'payment.failed', 2);
+    await sendEvents(token, 'payment_refund.created', 1);
+    await sendEvents(token, 'invoice.paid', 4);
+
+    const types = async (query: string) => {
+      const res = await listTypes(token, query);
+      expect(res.status).toBe(200);
+      return res.body.data.map((t: { type: string }) => t.type);
+    };
+
+    expect(await types('?q=payment')).toEqual(['payment.succeeded', 'payment.failed', 'payment_refund.created']);
+    // "." is literal: it must not match the "_" in payment_refund.
+    expect(await types('?q=payment.')).toEqual(['payment.succeeded', 'payment.failed']);
+    expect(await types('?q=invoice.paid')).toEqual(['invoice.paid']);
+    expect(await types('?q=zzz')).toEqual([]);
+  });
+
+  it('rejects an invalid ?q= with the standard error shape', async () => {
+    const token = await signUp();
+    const res = await listTypes(token, '?q=Pay*');
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_FAILED');
+    expect(res.body.error.details[0].field).toBe('q');
+  });
+
+  it('requires authentication', async () => {
+    const res = await request(app).get('/v1/event-types');
+    expect(res.status).toBe(401);
+    expect(res.body.error).toMatchObject({ code: expect.any(String), message: expect.any(String) });
+  });
+});

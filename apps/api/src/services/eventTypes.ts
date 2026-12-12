@@ -17,7 +17,7 @@ export interface EventTypeSummary {
  * takes to make it a literal, anchored prefix (which MongoDB can serve from an index).
  */
 export async function listEventTypes(projectId: string, q?: string, now = new Date()): Promise<EventTypeSummary[]> {
-  const typeFilter = q ? { type: { $regex: `^${q.replaceAll('.', '\\.')}` } } : {};
+  const typeFilter = q ? { type: { $regex: `^${q}` } } : {};
   const since = new Date(now.getTime() - DAY_MS);
 
   const [types, recent] = await Promise.all([

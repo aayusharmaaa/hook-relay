@@ -56,11 +56,16 @@ It also summarised the data model, the trade-offs (at-least-once delivery, Mongo
 
 **What I used it for**
 
-_To fill in: how this changed your understanding, and what you checked._
+Got the full path of one event before touching anything.
+
+- Ingest → claim → deliver → retry or dead letter, and which file owns each step
+- Why two workers can't send the same delivery: one atomic `findOneAndUpdate` plus a lease
+- Code0 found a real bug I hadn't been told about (stuck `half_open`), which became activity 2
 
 **Verified by**
 
-_To fill in._
+- Read `circuit.ts:37` and confirmed: nothing ever moves a circuit out of `half_open`
+- The test added in entry 2 fails on the old `circuit.ts`, so the bug was real
 
 **Commit:** none (read-only activity)
 
@@ -103,12 +108,16 @@ Edge cases it explained:
 
 **What I used it for**
 
-_To fill in: what you reviewed in the diff, and anything you'd have done differently._
+Fixed the bug Code0 found in entry 1.
+
+- Kept its choice to reuse `openUntil` as the probe deadline: no schema change, no migration
+- Checked both takeovers (open → half_open, expired probe) use one `updateOne` filtered on the current state, so only one worker wins
+- Accepted the slow-probe trade-off: worst case is one extra request to a struggling receiver
 
 **Verified by**
 
 - Code0 ran the engine suite (26/26) and confirmed three new tests fail without the fix.
-- _To fill in: your own check, e.g. reading the two `updateOne` filters and running `npm test` yourself._
+- CI passed on `36e0745`; my own full run in entry 3 (109/109) includes these tests
 
 **Commit:** [`36e0745`](https://github.com/aayusharmaaa/hook-relay/commit/36e0745)
 
@@ -154,7 +163,7 @@ Code0's answer (summary):
 
 It offered three options: (A) revise the plan with both the stronger test and the `limit + 1` fix on all lists, (B) only the stronger test, (C) approve as is.
 
-I chose **A**. _To fill in: why, in one line._
+I chose **A**: it's the same bug in one shared helper, and "Load more" was visibly broken, so fixing only one list made no sense.
 
 **Revised plan** (summary): Code0 resubmitted with option A.
 
@@ -181,7 +190,10 @@ Code0's answer (summary):
   - `limit=3` (batch of 8): events 1 and 2 give only 2 of the 4 distinct ids needed, so the scan continues; the second batch ends after 4 of event 5's 5 deliveries.
 - **Added a final task** to prove the tests can fail, by breaking the code three ways and restoring it: `$lt` → `$lte` (timeout at `limit=1`), no continuation (missing events, early null cursor), no duplicate check (repeated events). Plus: the 200-event test fails on the current route.
 
-_To fill in: your check of the batch arithmetic above._
+Checked the numbers before approving:
+
+- `limit=1`: batch of 4, filled by event 1's 5 dead deliveries → scan must continue; `$lte` loops forever
+- `limit=3`: batch of 8 = events 1 + 2 (5 + 3) → 2 of 4 ids, so it continues; next batch ends 4/5 into event 5
 
 **Code0's response: implementation** (summary)
 
@@ -265,7 +277,11 @@ Verification: ran the vitest commands through `cmd /c "set MONGO_URL=…&& npx v
 
 **What I used it for**
 
-_To fill in._
+The backend for activity 5's event-type dropdown.
+
+- Kept quiet types at `count24h: 0` so the dropdown still lists them
+- Learned from its `explain()` run: listing types reads one index key per type, not per event
+- Kept the `q` whitelist (`[a-z0-9_.]`), so escaping `.` is all the regex needs
 
 **Verified by**
 

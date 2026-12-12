@@ -176,29 +176,18 @@ Outside Docker, the demo endpoint URL is `http://localhost:4000/hooks/demo`.
 
 ## 6. Running the application
 
-| Service        | URL                                      |
-| -------------- | ---------------------------------------- |
-| Landing page   | http://localhost:5173                    |
-| Dashboard      | http://localhost:5173 (after signing in) |
-| API            | http://localhost:3001                    |
-| Chaos Receiver | http://localhost:4000                    |
-| MongoDB        | mongodb://localhost:27017                |
+| Service        | URL                       |
+| -------------- | ------------------------- |
+| Landing page   | http://localhost:5173     |
+| API            | http://localhost:3001     |
+| Chaos Receiver | http://localhost:4000     |
+| MongoDB        | mongodb://localhost:27017 |
 
 **Optional demo data.** This creates `demo@hookrelay.dev` / `demo-password`, an API key, the demo endpoint and 30 events:
 
 ```bash
 npm install && npm run seed
 ```
-
-### Demo script (about 5 minutes)
-
-1. Open http://localhost:5173. Try the **simulator** on the landing page, then **Create an account** (or sign in with the demo account).
-2. **Chaos receiver → Connect.** This creates an endpoint for the receiver and gives it the signing secret.
-3. **Fire 20.** Events flow and the overview chart moves.
-4. Switch the receiver to **500**. Open any new event: attempts fail and the next-attempt countdown ticks. After 5 failures the endpoint's circuit opens.
-5. Switch back to **Healthy**. One probe goes through, the circuit closes and the backlog drains. The timeline shows success on a later attempt.
-6. Run `docker compose stop worker` partway through a burst, then `docker compose start worker`. In-flight deliveries are picked up after their 30-second lease expires.
-7. **Dead letters → Replay all.** Then replay a succeeded event and watch the Chaos Receiver log flag it as a duplicate and skip it.
 
 ### Useful commands
 
@@ -214,8 +203,6 @@ npm run lint
 ---
 
 ## 7. Screenshots and demonstration
-
-<!-- Demo video: add a link here if you record one. -->
 
 |                                                                                                                                                    |                                                                                                                                             |
 | -------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -264,8 +251,6 @@ Full write-ups are in [docs/code0-log.md](docs/code0-log.md). The complete sessi
 | 3   | **API creation**                          | Built `GET /v1/event-types` with Zod validation, a new index and 6 Supertest tests                                      | Its `explain()` query plan; the `q` whitelist that makes the regex safe; 115/115 tests                             |
 | 4   | **Component development**                 | Built the accessible event-type combobox, with its keyboard logic in a reducer covered by 17 unit tests                 | Two plan gaps I raised; broke the reducer two ways; checked keyboard, free text and the error state in the browser |
 | 5   | **Testing**                               | Wrote worker tests and a 5,000-event load test                                                                          | Broke `stop()` two ways; 0 events lost, 0 duplicated; ran the typecheck and lint it couldn't                       |
-
-<!-- Code0 screenshots: add one per task, e.g. ![Code0 reviewing the pagination plan](docs/screenshots/code0-2.png) -->
 
 ---
 
@@ -335,22 +320,6 @@ curl -X POST http://localhost:3001/v1/events \
   -H "Idempotency-Key: order-1042-paid" \
   -H "Content-Type: application/json" \
   -d '{"type":"payment.succeeded","payload":{"orderId":"ord_1042","amount":4200}}'
-```
-
-Verify a webhook in your receiver (Node):
-
-```ts
-import { verify } from '@hookrelay/core'; // or any Standard Webhooks library
-
-const result = verify(
-  secret,
-  {
-    id: req.headers['webhook-id'],
-    timestamp: req.headers['webhook-timestamp'],
-    signature: req.headers['webhook-signature'],
-  },
-  rawBody,
-); // the raw request body, not re-serialised JSON
 ```
 
 ---

@@ -4,6 +4,8 @@ import {
   Delivery,
   Endpoint,
   Event,
+  PROBE_TIMEOUT_MS,
+  checkCircuit,
   claimNext,
   generateSecret,
   ingestEvent,
@@ -316,6 +318,58 @@ describe('circuit breaker', () => {
     const job = await claimNext('worker-a', 30_000);
     expect(await processDelivery(job!, ctx())).toBe('succeeded');
     expect((await Endpoint.findById(ep._id).lean())?.circuit).toMatchObject({ state: 'closed', failures: 0 });
+  });
+
+  it('sets a probe deadline when moving to half_open', async () => {
+    const { ep } = await createEndpoint();
+    const now = new Date();
+    await Endpoint.updateOne(
+      { _id: ep._id },
+      { $set: { 'circuit.state': 'open', 'circuit.failures': 5, 'circuit.openUntil': new Date(now.getTime() - 1) } },
+    );
+    expect(await checkCircuit(ep._id, now)).toEqual({ allow: true, probe: true });
+    const circuit = (await Endpoint.findById(ep._id).lean())?.circuit;
+    expect(circuit?.state).toBe('half_open');
+    expect(circuit?.openUntil?.getTime()).toBe(now.getTime() + PROBE_TIMEOUT_MS);
+  });
+
+  it('sends the next delivery when a half_open probe never reported back', async () => {
+    // The probe's worker died: the circuit is half_open and its probe deadline has passed.
+    const { ep } = await createEndpoint();
+    await Endpoint.updateOne(
+      { _id: ep._id },
+      { $set: { 'circuit.state': 'half_open', 'circuit.failures': 5, 'circuit.openUntil': new Date(Date.now() - 1) } },
+    );
+    receiver.respondWith(() => ({ status: 200 }));
+    receiver.received.length = 0;
+    await ingest();
+    const job = await claimNext('worker-a', 30_000);
+    expect(await processDelivery(job!, ctx())).toBe('succeeded');
+    expect(receiver.received).toHaveLength(1);
+    expect((await Endpoint.findById(ep._id).lean())?.circuit).toMatchObject({ state: 'closed', failures: 0 });
+  });
+
+  it('still defers while a half_open probe is within its deadline', async () => {
+    const { ep } = await createEndpoint();
+    await Endpoint.updateOne(
+      { _id: ep._id },
+      { $set: { 'circuit.state': 'half_open', 'circuit.failures': 5, 'circuit.openUntil': new Date(Date.now() + 60_000) } },
+    );
+    await ingest();
+    const job = await claimNext('worker-a', 30_000);
+    expect(await processDelivery(job!, ctx())).toBe('deferred_circuit');
+    expect((await Endpoint.findById(ep._id).lean())?.circuit?.state).toBe('half_open');
+  });
+
+  it('lets exactly one worker take over an expired probe', async () => {
+    const { ep } = await createEndpoint();
+    const now = new Date();
+    await Endpoint.updateOne(
+      { _id: ep._id },
+      { $set: { 'circuit.state': 'half_open', 'circuit.openUntil': new Date(now.getTime() - 1) } },
+    );
+    const decisions = await Promise.all(Array.from({ length: 10 }, () => checkCircuit(ep._id, now)));
+    expect(decisions.filter((d) => d.allow)).toHaveLength(1);
   });
 });
 
